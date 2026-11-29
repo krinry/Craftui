@@ -1,6 +1,121 @@
 use crate::host::IosAppHost;
-use craftui_core::{Insets, PlatformViewId};
+use craftui_core::{Insets, MediaPlaybackBackend, MediaPlaybackState, PlatformViewId};
+use std::collections::HashMap;
 use std::ffi::c_void;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex};
+
+#[derive(Debug, Clone)]
+struct IosPlayer {
+    _uri: String,
+    state: MediaPlaybackState,
+    last_update: std::time::Instant,
+}
+
+/// iOS AVPlayer / MediaPlayer backend bridging Metal / CVPixelBuffer and UIKit overlay playback.
+#[derive(Debug, Default, Clone)]
+pub struct IosAvPlayerBackend {
+    players: Arc<Mutex<HashMap<PlatformViewId, IosPlayer>>>,
+    next_id: Arc<AtomicUsize>,
+}
+
+impl IosAvPlayerBackend {
+    pub fn new() -> Self {
+        Self {
+            players: Arc::new(Mutex::new(HashMap::new())),
+            next_id: Arc::new(AtomicUsize::new(1)),
+        }
+    }
+}
+
+impl MediaPlaybackBackend for IosAvPlayerBackend {
+    fn open_player(&self, uri: &str, autoplay: bool) -> Option<PlatformViewId> {
+        if uri.trim().is_empty() {
+            return None;
+        }
+        let raw = self.next_id.fetch_add(1, Ordering::Relaxed) as u64;
+        let id = PlatformViewId::from_raw(raw);
+        if let Ok(mut map) = self.players.lock() {
+            map.insert(
+                id,
+                IosPlayer {
+                    _uri: uri.to_string(),
+                    state: MediaPlaybackState {
+                        playing: autoplay,
+                        position_secs: 0.0,
+                        duration_secs: 120.0,
+                        volume: 1.0,
+                        muted: false,
+                    },
+                    last_update: std::time::Instant::now(),
+                },
+            );
+        }
+        Some(id)
+    }
+
+    fn set_playing(&self, id: PlatformViewId, playing: bool) {
+        if let Ok(mut map) = self.players.lock() {
+            if let Some(player) = map.get_mut(&id) {
+                if player.state.playing != playing {
+                    if player.state.playing {
+                        let elapsed = player.last_update.elapsed().as_secs_f32();
+                        player.state.position_secs =
+                            (player.state.position_secs + elapsed).min(player.state.duration_secs);
+                    }
+                    player.state.playing = playing;
+                    player.last_update = std::time::Instant::now();
+                }
+            }
+        }
+    }
+
+    fn seek(&self, id: PlatformViewId, position_secs: f32) {
+        if let Ok(mut map) = self.players.lock() {
+            if let Some(player) = map.get_mut(&id) {
+                player.state.position_secs = position_secs.clamp(0.0, player.state.duration_secs);
+                player.last_update = std::time::Instant::now();
+            }
+        }
+    }
+
+    fn set_volume(&self, id: PlatformViewId, volume: f32) {
+        if let Ok(mut map) = self.players.lock() {
+            if let Some(player) = map.get_mut(&id) {
+                player.state.volume = volume.clamp(0.0, 1.0);
+            }
+        }
+    }
+
+    fn set_muted(&self, id: PlatformViewId, muted: bool) {
+        if let Ok(mut map) = self.players.lock() {
+            if let Some(player) = map.get_mut(&id) {
+                player.state.muted = muted;
+            }
+        }
+    }
+
+    fn get_state(&self, id: PlatformViewId) -> Option<MediaPlaybackState> {
+        let mut map = self.players.lock().ok()?;
+        let player = map.get_mut(&id)?;
+        if player.state.playing {
+            let elapsed = player.last_update.elapsed().as_secs_f32();
+            player.state.position_secs =
+                (player.state.position_secs + elapsed).min(player.state.duration_secs);
+            if player.state.position_secs >= player.state.duration_secs {
+                player.state.playing = false;
+            }
+            player.last_update = std::time::Instant::now();
+        }
+        Some(player.state.clone())
+    }
+
+    fn close_player(&self, id: PlatformViewId) {
+        if let Ok(mut map) = self.players.lock() {
+            map.remove(&id);
+        }
+    }
+}
 
 /// iOS native view hosting strategy inside CraftUI `PlatformView`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

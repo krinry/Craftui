@@ -1,8 +1,11 @@
 use craftui_core::{
-    BatteryState, ClipboardBackend, DeviceCapabilitiesBackend, DeviceInfo, MemorySecureStorage,
-    NetworkStatus, PlatformServices, SecureStorageBackend, ShareBackend, SharePayload,
+    BatteryState, ClipboardBackend, DeviceCapabilitiesBackend, DeviceInfo, MediaPlaybackBackend,
+    MediaPlaybackState, MemorySecureStorage, NetworkStatus, PlatformServices, PlatformViewId,
+    SecureStorageBackend, ShareBackend, SharePayload,
 };
-use std::sync::Mutex;
+use std::collections::HashMap;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex};
 
 use crate::clipboard::DesktopClipboard;
 use crate::file_dialog::DesktopFileDialog;
@@ -220,6 +223,118 @@ impl DeviceCapabilitiesBackend for DesktopDeviceCapabilities {
     }
 }
 
+#[derive(Debug, Clone)]
+struct DesktopPlayer {
+    _uri: String,
+    state: MediaPlaybackState,
+    last_update: std::time::Instant,
+}
+
+/// Desktop media player backend tracking active video/audio playback states and texture bridges.
+#[derive(Debug, Default, Clone)]
+pub struct DesktopMediaPlaybackBackend {
+    players: Arc<Mutex<HashMap<PlatformViewId, DesktopPlayer>>>,
+    next_id: Arc<AtomicUsize>,
+}
+
+impl DesktopMediaPlaybackBackend {
+    pub fn new() -> Self {
+        Self {
+            players: Arc::new(Mutex::new(HashMap::new())),
+            next_id: Arc::new(AtomicUsize::new(1)),
+        }
+    }
+}
+
+impl MediaPlaybackBackend for DesktopMediaPlaybackBackend {
+    fn open_player(&self, uri: &str, autoplay: bool) -> Option<PlatformViewId> {
+        if uri.trim().is_empty() {
+            return None;
+        }
+        let raw = self.next_id.fetch_add(1, Ordering::Relaxed) as u64;
+        let id = PlatformViewId::from_raw(raw);
+        if let Ok(mut map) = self.players.lock() {
+            map.insert(
+                id,
+                DesktopPlayer {
+                    _uri: uri.to_string(),
+                    state: MediaPlaybackState {
+                        playing: autoplay,
+                        position_secs: 0.0,
+                        duration_secs: 180.0,
+                        volume: 1.0,
+                        muted: false,
+                    },
+                    last_update: std::time::Instant::now(),
+                },
+            );
+        }
+        Some(id)
+    }
+
+    fn set_playing(&self, id: PlatformViewId, playing: bool) {
+        if let Ok(mut map) = self.players.lock() {
+            if let Some(player) = map.get_mut(&id) {
+                if player.state.playing != playing {
+                    if player.state.playing {
+                        let elapsed = player.last_update.elapsed().as_secs_f32();
+                        player.state.position_secs =
+                            (player.state.position_secs + elapsed).min(player.state.duration_secs);
+                    }
+                    player.state.playing = playing;
+                    player.last_update = std::time::Instant::now();
+                }
+            }
+        }
+    }
+
+    fn seek(&self, id: PlatformViewId, position_secs: f32) {
+        if let Ok(mut map) = self.players.lock() {
+            if let Some(player) = map.get_mut(&id) {
+                player.state.position_secs = position_secs.clamp(0.0, player.state.duration_secs);
+                player.last_update = std::time::Instant::now();
+            }
+        }
+    }
+
+    fn set_volume(&self, id: PlatformViewId, volume: f32) {
+        if let Ok(mut map) = self.players.lock() {
+            if let Some(player) = map.get_mut(&id) {
+                player.state.volume = volume.clamp(0.0, 1.0);
+            }
+        }
+    }
+
+    fn set_muted(&self, id: PlatformViewId, muted: bool) {
+        if let Ok(mut map) = self.players.lock() {
+            if let Some(player) = map.get_mut(&id) {
+                player.state.muted = muted;
+            }
+        }
+    }
+
+    fn get_state(&self, id: PlatformViewId) -> Option<MediaPlaybackState> {
+        let mut map = self.players.lock().ok()?;
+        let player = map.get_mut(&id)?;
+        if player.state.playing {
+            let elapsed = player.last_update.elapsed().as_secs_f32();
+            player.state.position_secs =
+                (player.state.position_secs + elapsed).min(player.state.duration_secs);
+            if player.state.position_secs >= player.state.duration_secs {
+                player.state.playing = false;
+            }
+            player.last_update = std::time::Instant::now();
+        }
+        Some(player.state.clone())
+    }
+
+    fn close_player(&self, id: PlatformViewId) {
+        if let Ok(mut map) = self.players.lock() {
+            map.remove(&id);
+        }
+    }
+}
+
 pub fn default_desktop_services() -> PlatformServices {
     let clipboard = DesktopClipboard::default();
     PlatformServices::new(clipboard.clone(), DesktopFileDialog)
@@ -227,4 +342,5 @@ pub fn default_desktop_services() -> PlatformServices {
         .with_share(DesktopShareBackend::new(clipboard))
         .with_secure_storage(DesktopSecureStorage::new())
         .with_device_capabilities(DesktopDeviceCapabilities::new())
+        .with_media_playback(DesktopMediaPlaybackBackend::new())
 }

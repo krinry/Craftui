@@ -1032,6 +1032,16 @@ fn encode_vello_scene(
                 );
                 scene.pop_layer();
             }
+            PaintCommand::CustomShader { rect, uniforms, .. } => {
+                let color = crate::cpu_backend::unpack_shader_uniform_color(uniforms);
+                scene.fill(
+                    peniko::Fill::NonZero,
+                    eff,
+                    color.to_peniko(),
+                    None,
+                    &rect.to_kurbo(),
+                );
+            }
         }
     }
 

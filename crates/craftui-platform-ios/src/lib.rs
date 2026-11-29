@@ -19,7 +19,7 @@ pub use services::{
     network_status_from_code, permission_status_from_code, permission_status_to_code,
 };
 pub use types::{
-    CvPixelBufferBridge, CvPixelBufferFormat, CvPixelBufferFrame, IosBuildUiCallback,
-    IosImeCommand, IosKeyboardFrame, IosPlatformViewMode, IosSafeAreaInsets,
+    CvPixelBufferBridge, CvPixelBufferFormat, CvPixelBufferFrame, IosAvPlayerBackend,
+    IosBuildUiCallback, IosImeCommand, IosKeyboardFrame, IosPlatformViewMode, IosSafeAreaInsets,
     bgra_frame_to_packed_rgba,
 };

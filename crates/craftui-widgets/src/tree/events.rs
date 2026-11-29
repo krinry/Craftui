@@ -1438,8 +1438,10 @@ impl WidgetTree {
                         crate::media_editor::media_control_rects(rect, *kind);
                     if play_r.contains(local_pos) {
                         let mut playing_now = false;
+                        let backend = self.services.media_playback();
                         controller.update(|c| {
                             c.toggle_play();
+                            c.dispatch_to_backend(backend.as_ref());
                             playing_now = c.playing;
                         });
                         if let Some(cb) = on_toggle_play.clone() {
@@ -1447,11 +1449,19 @@ impl WidgetTree {
                         }
                         node.dirty |= DirtyFlags::PAINT;
                     } else if mute_r.contains(local_pos) {
-                        controller.update(|c| c.toggle_mute());
+                        let backend = self.services.media_playback();
+                        controller.update(|c| {
+                            c.toggle_mute();
+                            c.dispatch_to_backend(backend.as_ref());
+                        });
                         node.dirty |= DirtyFlags::PAINT;
                     } else if scrub_r.contains(local_pos) && scrub_r.width > 0.0 {
                         let frac = ((local_pos.x - scrub_r.x) / scrub_r.width).clamp(0.0, 1.0);
-                        controller.update(|c| c.seek_fraction(frac));
+                        let backend = self.services.media_playback();
+                        controller.update(|c| {
+                            c.seek_fraction(frac);
+                            c.dispatch_to_backend(backend.as_ref());
+                        });
                         node.dirty |= DirtyFlags::PAINT;
                     }
                 }
@@ -1482,11 +1492,22 @@ impl WidgetTree {
                             .text_engine
                             .build_rich_layout(&rich, Some(text_r.width));
                         let cr = self.text_engine.cursor_rect(&layout, snap.editor.cursor);
-                        let scroll_y = (cr.max_y() - text_r.height).max(0.0);
+                        let mut scroll_y = snap.scroll_y;
+                        if cr.y < scroll_y {
+                            scroll_y = cr.y.max(0.0);
+                        } else if cr.max_y() > scroll_y + text_r.height {
+                            scroll_y = (cr.max_y() - text_r.height).max(0.0);
+                        }
+                        let max_scroll = (layout.height() - text_r.height).max(0.0);
+                        let scroll_y = scroll_y.clamp(0.0, max_scroll);
                         let inner_x = local_pos.x - text_r.x;
                         let inner_y = local_pos.y - (text_r.y - scroll_y);
                         let byte_idx = self.text_engine.hit_test_point(&layout, inner_x, inner_y);
-                        controller.update(|c| c.editor.set_cursor_at(byte_idx, false));
+                        controller.update(|c| {
+                            c.scroll_y = scroll_y;
+                            c.editor.set_cursor_at(byte_idx, false);
+                            c.needs_caret_reveal = true;
+                        });
                     }
                     node.dirty |= DirtyFlags::PAINT;
                     reset_caret = true;
@@ -1850,6 +1871,24 @@ impl WidgetTree {
                             return true;
                         }
                     }
+                    WidgetKind::RichTextEditor { controller, .. } => {
+                        let mut scrolled = false;
+                        let (_, text_r) = crate::media_editor::rich_editor_layout(rect);
+                        controller.update(|c| {
+                            let max_off = (c.content_height - text_r.height).max(0.0);
+                            let prev = c.scroll_y;
+                            let next = (c.scroll_y - dy).clamp(0.0, max_off);
+                            if max_off > 0.0 && (next - prev).abs() > f32::EPSILON {
+                                c.scroll_y = next;
+                                c.needs_caret_reveal = false;
+                                scrolled = true;
+                            }
+                        });
+                        if scrolled {
+                            node.dirty |= DirtyFlags::PAINT;
+                            return true;
+                        }
+                    }
                     WidgetKind::ScrollView {
                         axis,
                         offset,
@@ -2194,7 +2233,15 @@ impl WidgetTree {
         } else {
             None
         };
+        let rich_paste_clip = if ke.modifiers.command() && ke.code.matches_ascii_letter('V') {
+            self.rich_clipboard
+                .clone()
+                .filter(|rc| paste_clip.as_ref().map(|s| s == &rc.text).unwrap_or(true))
+        } else {
+            None
+        };
         let mut copy_clip: Option<String> = None;
+        let mut copy_rich: Option<crate::media_editor::FormattedClipboard> = None;
 
         if let Some(node) = self.nodes.get_mut(focused) {
             if node.is_disabled() {
@@ -2292,11 +2339,24 @@ impl WidgetTree {
                 WidgetKind::RichTextEditor { controller, .. } => {
                     let mut next_text: Option<String> = None;
                     controller.update(|ctrl| {
+                        ctrl.needs_caret_reveal = true;
                         let prev = ctrl.editor.text.clone();
                         match &ke.code {
+                            KeyCode::Backspace if ke.modifiers.word_jump() => {
+                                ctrl.delete_word_backward();
+                            }
                             KeyCode::Backspace => ctrl.backspace(),
+                            KeyCode::Delete if ke.modifiers.word_jump() => {
+                                ctrl.delete_word_forward();
+                            }
                             KeyCode::Delete => ctrl.delete_forward(),
+                            KeyCode::ArrowLeft if ke.modifiers.word_jump() => {
+                                ctrl.editor.move_word_left(ke.modifiers.shift);
+                            }
                             KeyCode::ArrowLeft => ctrl.editor.move_left(ke.modifiers.shift),
+                            KeyCode::ArrowRight if ke.modifiers.word_jump() => {
+                                ctrl.editor.move_word_right(ke.modifiers.shift);
+                            }
                             KeyCode::ArrowRight => ctrl.editor.move_right(ke.modifiers.shift),
                             KeyCode::ArrowUp => ctrl.editor.move_up(ke.modifiers.shift),
                             KeyCode::ArrowDown => ctrl.editor.move_down(ke.modifiers.shift),
@@ -2314,10 +2374,38 @@ impl WidgetTree {
                             code if ke.modifiers.command() && code.matches_ascii_letter('U') => {
                                 ctrl.toggle_underline();
                             }
+                            code if ke.modifiers.command() && code.matches_ascii_letter('C') => {
+                                copy_rich = ctrl.copy_selection();
+                                copy_clip = ctrl
+                                    .editor
+                                    .selection_range()
+                                    .map(|(s, e)| ctrl.editor.text[s..e].to_string());
+                            }
+                            code if ke.modifiers.command() && code.matches_ascii_letter('X') => {
+                                copy_rich = ctrl.cut_selection();
+                                copy_clip = copy_rich.as_ref().map(|c| c.text.clone());
+                            }
                             code if ke.modifiers.command() && code.matches_ascii_letter('V') => {
-                                if let Some(ref clip) = paste_clip {
+                                if let Some(ref rclip) = rich_paste_clip {
+                                    ctrl.insert_formatted(rclip);
+                                } else if let Some(ref clip) = paste_clip {
                                     ctrl.insert_str(clip);
                                 }
+                            }
+                            code if ke.modifiers.command()
+                                && !ke.modifiers.shift
+                                && code.matches_ascii_letter('Z') =>
+                            {
+                                let _ = ctrl.undo();
+                            }
+                            code if (ke.modifiers.command()
+                                && ke.modifiers.shift
+                                && code.matches_ascii_letter('Z'))
+                                || (ke.modifiers.ctrl
+                                    && !ke.modifiers.shift
+                                    && code.matches_ascii_letter('Y')) =>
+                            {
+                                let _ = ctrl.redo();
                             }
                             KeyCode::Enter => ctrl.insert_str("\n"),
                             _ => {
@@ -2349,8 +2437,10 @@ impl WidgetTree {
                 } => {
                     if matches!(ke.code, KeyCode::Space | KeyCode::Enter) {
                         let mut playing_now = false;
+                        let backend = self.services.media_playback();
                         controller.update(|c| {
                             c.toggle_play();
+                            c.dispatch_to_backend(backend.as_ref());
                             playing_now = c.playing;
                         });
                         if let Some(cb) = on_toggle_play.clone() {
@@ -2815,6 +2905,7 @@ impl WidgetTree {
         if let Some(clip) = copy_clip {
             self.clipboard_text = clip.clone();
             self.services.write_clipboard(&clip);
+            self.rich_clipboard = copy_rich;
         }
 
         if activated {

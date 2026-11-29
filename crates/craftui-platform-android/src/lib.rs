@@ -17,8 +17,9 @@ mod tests;
 
 pub use host::AndroidHost;
 pub use input::{
-    AndroidImeCommand, AndroidKeyCode, AndroidPlatformViewMode, AndroidPunctuationKey,
-    ExternalSurfaceTextureBridge, map_android_digit, map_android_punctuation,
+    AndroidExoPlayerBackend, AndroidImeCommand, AndroidKeyCode, AndroidPlatformViewMode,
+    AndroidPunctuationKey, ExternalSurfaceTextureBridge, map_android_digit,
+    map_android_punctuation,
 };
 pub use services::{
     ANDROID_PERMISSION_GRANTED, AndroidBridgeState, AndroidDeviceCapabilities,

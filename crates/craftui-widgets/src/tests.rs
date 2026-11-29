@@ -2934,6 +2934,47 @@ fn rtl_locale_adaptive_presets_media_player_and_rich_editor_work() {
     assert!(rich_ctrl.get_untracked().editor.text.contains("Bold!"));
     assert!(rich_ctrl.get_untracked().active_bold);
 
+    // Test keyboard copy/paste & undo/redo for RichTextEditor
+    let ctrl_mod = Modifiers {
+        ctrl: true,
+        ..Modifiers::default()
+    };
+    // Ctrl+A (Select All)
+    tree.handle_event(&UiEvent::Key(KeyEvent {
+        code: KeyCode::Character("a".into()),
+        modifiers: ctrl_mod,
+        pressed: true,
+        repeat: false,
+        text: None,
+    }));
+    // Ctrl+C (Copy rich snippet)
+    tree.handle_event(&UiEvent::Key(KeyEvent {
+        code: KeyCode::Character("c".into()),
+        modifiers: ctrl_mod,
+        pressed: true,
+        repeat: false,
+        text: None,
+    }));
+    assert!(tree.rich_clipboard.is_some());
+    // Ctrl+Z (Undo IME Commit)
+    tree.handle_event(&UiEvent::Key(KeyEvent {
+        code: KeyCode::Character("z".into()),
+        modifiers: ctrl_mod,
+        pressed: true,
+        repeat: false,
+        text: None,
+    }));
+    assert!(!rich_ctrl.get_untracked().editor.text.contains("Bold!"));
+    // Ctrl+Y (Redo IME Commit)
+    tree.handle_event(&UiEvent::Key(KeyEvent {
+        code: KeyCode::Character("y".into()),
+        modifiers: ctrl_mod,
+        pressed: true,
+        repeat: false,
+        text: None,
+    }));
+    assert!(rich_ctrl.get_untracked().editor.text.contains("Bold!"));
+
     let mut scene = PaintScene::new();
     tree.paint(&mut scene);
     assert!(
@@ -3154,4 +3195,173 @@ fn adaptive_widget_chrome_varies_geometry_across_design_systems() {
     assert_eq!(m3_w, 44.0);
     assert_eq!(cup_w, 48.0);
     assert_eq!(win_w, 40.0);
+}
+
+#[test]
+fn custom_shader_node_builds_and_paints_in_scene() {
+    reset_runtime();
+    let cx = Scope::root();
+    let mut tree = WidgetTree::new(cx);
+    let sid = craftui_render::ShaderId::from_raw(42);
+    let shader_node = tree.custom_shader(
+        cx,
+        sid,
+        vec![0u8, 255, 128, 255],
+        LayoutStyle::default().with_size(Length::Px(120.0), Length::Px(80.0)),
+    );
+    tree.set_root(shader_node);
+    tree.layout(WindowMetrics {
+        logical_size: Size::new(400.0, 300.0),
+        ..Default::default()
+    });
+    let mut scene = PaintScene::new();
+    tree.paint(&mut scene);
+    let found = scene.commands.iter().any(|c| match c {
+        craftui_render::PaintCommand::CustomShader {
+            shader_id,
+            uniforms,
+            ..
+        } => *shader_id == sid && uniforms == &[0u8, 255, 128, 255],
+        _ => false,
+    });
+    assert!(found, "WidgetTree must paint CustomShader command");
+}
+
+#[test]
+fn rich_editor_push_undo_clears_redo_stack_even_on_duplicate_snapshot() {
+    let mut ctrl = crate::RichEditorController::with_text("hello");
+    ctrl.push_undo();
+    ctrl.insert_str(" world");
+    assert!(ctrl.can_undo());
+    ctrl.undo();
+    assert!(ctrl.can_redo());
+    // Calling push_undo with identical text/cursor should clear redo history
+    ctrl.push_undo();
+    assert!(
+        !ctrl.can_redo(),
+        "push_undo must invalidate stale redo stack"
+    );
+}
+
+#[test]
+fn rich_clipboard_cleared_on_subsequent_plain_text_copy() {
+    reset_runtime();
+    let cx = Scope::root();
+    let mut tree = WidgetTree::new(cx);
+
+    let rich_ctrl = cx.signal(crate::RichEditorController::with_text("BoldText"));
+    rich_ctrl.update(|c| {
+        c.editor.select_all();
+        c.toggle_bold();
+    });
+    let rich_node = tree.rich_text_editor(
+        cx,
+        rich_ctrl,
+        "placeholder",
+        TextStyle::default(),
+        None::<fn(String)>,
+    );
+    let plain_node = tree.text_input(cx, "PlainText", "placeholder", None);
+    if let Some(n) = tree.nodes.get_mut(plain_node) {
+        if let WidgetKind::TextInput { editor, .. } = &mut n.kind {
+            editor.select_all();
+        }
+    }
+
+    let root = tree.column(cx);
+    tree.append_child(root, rich_node);
+    tree.append_child(root, plain_node);
+    tree.set_root(root);
+    tree.layout(WindowMetrics {
+        logical_size: Size::new(400.0, 400.0),
+        ..Default::default()
+    });
+
+    // Copy rich text (Ctrl+C on rich editor)
+    tree.focused = Some(rich_node);
+    tree.handle_key(&KeyEvent {
+        code: KeyCode::KeyC,
+        pressed: true,
+        modifiers: Modifiers {
+            ctrl: true,
+            ..Default::default()
+        },
+        repeat: false,
+        text: None,
+    });
+    assert!(
+        tree.rich_clipboard.is_some(),
+        "rich_clipboard should be populated"
+    );
+
+    // Copy plain text (Ctrl+C on plain input)
+    tree.focused = Some(plain_node);
+    tree.handle_key(&KeyEvent {
+        code: KeyCode::KeyC,
+        pressed: true,
+        modifiers: Modifiers {
+            ctrl: true,
+            ..Default::default()
+        },
+        repeat: false,
+        text: None,
+    });
+    assert!(
+        tree.rich_clipboard.is_none(),
+        "plain text copy must clear obsolete formatted rich_clipboard"
+    );
+}
+
+#[test]
+fn media_player_lifecycle_registers_and_dispatches_to_platform_backend() {
+    reset_runtime();
+    let cx = Scope::root();
+    let mut tree = WidgetTree::new(cx);
+
+    let media_ctrl = cx.signal(crate::MediaController::new(120.0));
+    let player = tree.media_player(
+        cx,
+        crate::MediaKind::Video,
+        "https://example.com/stream.mp4",
+        media_ctrl,
+        false,
+        true,
+        None::<fn(bool)>,
+    );
+    tree.set_root(player);
+    tree.layout(WindowMetrics {
+        logical_size: Size::new(600.0, 400.0),
+        ..Default::default()
+    });
+
+    let pv_id = media_ctrl
+        .get()
+        .platform_view_id
+        .expect("media player must obtain PlatformViewId");
+    assert!(tree.services.media_playback().get_state(pv_id).is_some());
+
+    // Space key toggles playback and dispatches to platform backend
+    tree.focused = Some(player);
+    tree.handle_key(&KeyEvent {
+        code: KeyCode::Space,
+        pressed: true,
+        modifiers: Modifiers::default(),
+        repeat: false,
+        text: None,
+    });
+    assert!(media_ctrl.get().playing);
+    assert!(
+        tree.services
+            .media_playback()
+            .get_state(pv_id)
+            .unwrap()
+            .playing
+    );
+
+    // Removing player node cleans up player in backend
+    tree.remove_subtree(player);
+    assert!(
+        tree.services.media_playback().get_state(pv_id).is_none(),
+        "closing player must release backend resources"
+    );
 }

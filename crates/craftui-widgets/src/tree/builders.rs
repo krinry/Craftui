@@ -1595,6 +1595,18 @@ impl WidgetTree {
         show_controls: bool,
         on_toggle_play: Option<impl FnMut(bool) + 'static>,
     ) -> NodeId {
+        let source_val = source.into();
+        let uri = source_val.get();
+        if !uri.is_empty() && controller.get_untracked().platform_view_id.is_none() {
+            if let Some(pv_id) = self.services.media_playback().open_player(&uri, autoplay) {
+                controller.update(|c| {
+                    c.platform_view_id = Some(pv_id);
+                    if let Some(st) = self.services.media_playback().get_state(pv_id) {
+                        c.sync_from_playback_state(&st);
+                    }
+                });
+            }
+        }
         if autoplay {
             controller.update(|c| c.playing = true);
         }
@@ -1605,7 +1617,7 @@ impl WidgetTree {
             },
             WidgetKind::MediaPlayer {
                 kind,
-                source: source.into(),
+                source: source_val,
                 controller,
                 autoplay,
                 show_controls,
@@ -1653,6 +1665,25 @@ impl WidgetTree {
             n.a11y.label = Some("RichTextEditor".into());
         }
         id
+    }
+
+    /// Mount a hardware/software custom fragment shader surface rendering user-provided WGSL or uniforms.
+    pub fn custom_shader(
+        &mut self,
+        scope: Scope,
+        shader_id: craftui_render::ShaderId,
+        uniforms: impl Into<Vec<u8>>,
+        layout: LayoutStyle,
+    ) -> NodeId {
+        self.spawn_node(
+            "CustomShader",
+            WidgetKind::CustomShader {
+                shader_id,
+                uniforms: uniforms.into(),
+            },
+            layout,
+            scope,
+        )
     }
 
     /// Mount any custom user-defined widget implementing [`CustomWidget`].

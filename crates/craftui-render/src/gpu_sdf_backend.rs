@@ -2601,6 +2601,26 @@ impl GpuSdfBackend {
                         },
                     );
                 }
+                PaintCommand::CustomShader { rect, uniforms, .. } => {
+                    let color = crate::cpu_backend::unpack_shader_uniform_color(uniforms);
+                    let c = color.to_rgba_f32();
+                    self.push_quad(
+                        QuadBatchKind::Sdf(None),
+                        SdfQuadInstance {
+                            xform_0: xf0,
+                            xform_1: [xm[4], xm[5], 0.0, 0.0],
+                            rect: [rect.x, rect.y, rect.width, rect.height],
+                            radii: [0.0; 4],
+                            color0: c,
+                            color1: c,
+                            grad_pts: [0.0, 0.0, 1.0, 1.0],
+                            params: [0.0, 0.0, 1.0, 1.0],
+                            uv_rect: [0.0, 0.0, 1.0, 1.0],
+                            clip_rect,
+                            clip_radii,
+                        },
+                    );
+                }
             }
         }
 

@@ -40,8 +40,9 @@ pub use ids::{DirtyFlags, NodeId, PlatformViewId, ScopeId, TextureId};
 pub use platform::{
     AndroidPermissionSpec, AppLifecycleEvent, BatteryState, ClipboardBackend,
     DeviceCapabilitiesBackend, DeviceInfo, FileDialogBackend, FileDialogRequest, FileFilter,
-    HapticStyle, HapticsBackend, MemoryClipboard, MemorySecureStorage, MockDeviceCapabilities,
-    MockFileDialog, MockHaptics, MockPermissionBackend, MockShare, NetworkStatus, NoopFileDialog,
+    HapticStyle, HapticsBackend, MediaPlaybackBackend, MediaPlaybackState, MemoryClipboard,
+    MemorySecureStorage, MockDeviceCapabilities, MockFileDialog, MockHaptics,
+    MockMediaPlaybackBackend, MockPermissionBackend, MockShare, NetworkStatus, NoopFileDialog,
     NoopHaptics, NoopPermissionBackend, NoopShare, Permission, PermissionBackend,
     PermissionOutcome, PermissionStatus, PlatformServices, SecureStorageBackend, ShareBackend,
     SharePayload,
