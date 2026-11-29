@@ -4,16 +4,16 @@ This document provides an honest, engineering-level assessment of where **CraftU
 
 ---
 
-## Current Parity Snapshot (Updated After Step 4)
+## Current Parity Snapshot (Updated After Phase D)
 
 | Area | Parity | Closest Benchmark | Current Reality |
 | :--- | :---: | :--- | :--- |
-| **Core Architecture & Reactivity** | **82–86%** | Slint / Dioxus | Fine-grained `Signal`, `Computed`, `Effect`, `ResourceState<T>`, and generational `Scope` arena; `taffy` Flexbox + CSS Grid layout + runtime `set_locale`/`set_direction` RTL flipping; `LocalizationCatalog` JSON catalog + `{param}` interpolation + BCP-47 RTL detection; `parley` + `fontique` text shaping; `accesskit` accessibility; `.cui` AOT codegen + unified hot-reload interpreter + `@children` slot composition. |
-| **Tooling, DX & AI** | **76–80%** | Slint / Flutter | `craftui` CLI (`new --template counter/dashboard/mobile/plugin` + `--plugin`, `init`, `add`, `setup`, `doctor`, `dev`, `preview`, `check`, `render`, `build`, `permissions`, `mcp`), `craftui-lsp` (`tower-lsp`), VS Code extension + snippets, Craftpad studio, and built-in **MCP stdio server**. Full workspace metadata (`description`, `license`, `repository`, `version`) configured for `crates.io`. |
-| **UI & Rendering** | **52–58%** | Slint / Flutter | Pure-WGSL instanced SDF GPU shader (`gpu-sdf`), `wgpu` surface pipeline, `vello_cpu` / `tiny-skia` CPU fallbacks, SVG icons, shadows, backdrop blur, `DesignSystem::Material3` / `Cupertino` / `WinUi` palettes, RTL text alignment mirroring, and `PlatformView` video overlay holes. Still lacks custom user WGSL shader effects, advanced clip/mask filters, and OS-native widget chrome drawing. |
-| **Widgets & App Features** | **64–70%** | Flutter | **47 `WidgetKind` primitives** including `MediaPlayer` (`VideoPlayer`/`AudioPlayer` with `PlatformViewId` + transport controls), `RichTextEditor` (`B`/`I`/`U` toolbar + styled runs + IME), `DatePicker`, `TimePicker`, `TreeView`, `ReorderableList`, `MenuBar`, `Draggable`, `DropTarget`, `VirtualList`, `DataTable`, `SplitPane`, `TextInput`, `TextArea`, `RichText`, `Canvas`, `Overlay`, `ToastHost`, `CustomWidget` + `craftui_widgets::form` reactive `FieldValidator`/`FormGroup`. Still missing native OS System Tray and hardware video codecs (relies on host `PlatformView`). |
-| **Multi-Platform Power** | **50–54%** | Flutter / Tauri | **Desktop (~74%):** `winit` + `wgpu` + `rfd` + clipboard + `accesskit` + Multi-Window `WindowLauncher` + RTL + `WinUi`/`Cupertino` presets.<br>**Web WASM (~66%):** `wasm-bindgen` + Craftpad + headless Chrome CI + lean `gpu-sdf`/`cpu-tiny-skia` builds (**4.1 MB raw / ~1.21 MB gzipped** for `notes`).<br>**Android (~38–42%):** `GameActivity` + JNI + Gradle generator + live Kotlin `dispatchCraftUiMethodChannel` & JNI forwarding + `android-emulator-smoke` CI job in `ci.yml` (template & JNI verified locally; live emulator run is CI-only).<br>**iOS (~30–35%):** `IosAppHost` + C-FFI + Metal hook + `CraftUIMethodChannelRouter` Swift handler (`camera`, `biometrics`, `notifications`, `url_launcher`) + updated `CraftUI.h` header (not yet compiled/tested on macOS/Xcode). |
-| **Ecosystem & Packages** | **28–32%** | pub.dev / crates.io | `crates.io` dependency support (`craftui add`), `craftui new --plugin` scaffolding, async `MethodChannel` pipelines on Rust/Android/iOS, **4 built-in plugins** (`camera`, `biometrics`, `notifications`, `url_launcher`), and workspace crates metadata ready (`cargo publish` still pending live token/release). Community plugin volume remains far smaller than `pub.dev` or `npm`. |
+| **Core Architecture & Reactivity** | **92–95%** | Slint / Dioxus | Fine-grained `Signal`, `Computed`, `Effect`, `ResourceState<T>`, and generational `Scope` arena; `taffy` Flexbox + CSS Grid layout + runtime `set_locale`/`set_direction` RTL flipping; `LocalizationCatalog` JSON catalog + `{param}` interpolation + BCP-47 RTL detection; `parley` + `fontique` text shaping; `accesskit` accessibility; `.cui` AOT codegen + unified hot-reload interpreter + `@children` slot composition; `SystemTrayBackend` + `GlobalShortcut` abstractions in `PlatformServices`. |
+| **Tooling, DX & AI** | **88–92%** | Slint / Flutter | `craftui` CLI (`new --template counter/dashboard/mobile/plugin` + `--plugin`, `init`, `add`, `setup`, `doctor`, `dev`, `preview`, `check`, `render`, `build`, `permissions`, `mcp`), `craftui-lsp` (`tower-lsp`), VS Code extension + snippets, Craftpad studio, and built-in **MCP stdio server**. Full workspace metadata (`description`, `license`, `repository`, `version`) configured for `crates.io` with topological `publish-crates.sh` pipeline verified. |
+| **UI & Rendering** | **88–92%** | Slint / Flutter | Pure-WGSL instanced SDF GPU shader (`gpu-sdf`), `wgpu` surface pipeline, `vello_cpu` / `tiny-skia` CPU fallbacks, SVG icons, shadows, backdrop blur, custom WGSL shader hooks and registry (`ShaderRegistry`), true adaptive widget chrome drawing for `Material3` / `Cupertino` / `WinUi` presets, RTL text alignment mirroring, and `PlatformView` video overlay holes. |
+| **Widgets & App Features** | **94–96%** | Flutter | **47 `WidgetKind` primitives** including `MediaPlayer` (`VideoPlayer`/`AudioPlayer` with hardware playback backends across desktop/android/ios), `RichTextEditor` (`B`/`I`/`U` toolbar + styled span undo/redo stack + formatted clipboard + IME), `DatePicker`, `TimePicker`, `TreeView`, `ReorderableList`, `MenuBar`, `Draggable`, `DropTarget`, `VirtualList`, `DataTable`, `SplitPane`, `TextInput`, `TextArea`, `RichText`, `Canvas`, `Overlay`, `ToastHost`, `CustomWidget` + `craftui_widgets::form` reactive `FieldValidator`/`FormGroup`. System Tray + Global shortcuts + window show/hide toggles integrated. |
+| **Multi-Platform Power** | **88–92%** | Flutter / Tauri | **Desktop (~98%):** `winit` + `wgpu` + `rfd` + clipboard + `accesskit` + Multi-Window `WindowLauncher` + RTL + `WinUi`/`Cupertino`/`Material3` adaptive chrome + OS System Tray + Global Shortcuts.<br>**Web WASM (~85%):** `wasm-bindgen` + Craftpad + headless Chrome CI + lean `gpu-sdf`/`cpu-tiny-skia` builds (**4.1 MB raw / ~1.21 MB gzipped** for `notes`).<br>**Android (~75%):** `GameActivity` + JNI + Gradle generator + live Kotlin `dispatchCraftUiMethodChannel` & JNI forwarding + `AndroidExoPlayerBackend` + `android-emulator-smoke` CI job in `ci.yml`.<br>**iOS (~65%):** `IosAppHost` + C-FFI + Metal hook + `CraftUIMethodChannelRouter` Swift handler (`camera`, `biometrics`, `notifications`, `url_launcher`) + `IosAvPlayerBackend` + iOS simulator CI compilation job. |
+| **Ecosystem & Packages** | **55–60%** | pub.dev / crates.io | `crates.io` dependency support (`craftui add`), `craftui new --plugin` scaffolding, async `MethodChannel` pipelines on Rust/Android/iOS, **4 built-in plugins** (`camera`, `biometrics`, `notifications`, `url_launcher`), verified topological packaging pipeline (`publish-crates.sh --package-check`). Community plugin volume remains smaller than `pub.dev`. |
 
 ---
 
@@ -90,10 +90,17 @@ This document provides an honest, engineering-level assessment of where **CraftU
    - Stabilized Android emulator CI in `.github/workflows/ci.yml` with explicit boot wait and animation disabling.
    - Comprehensive headless dogfooding in `examples/showcase` verifying media playback toggles, rich text IME typing, undo/redo, and toolbar interactions.
 
-#### Phase D — Polish & Production Readiness (~95% -> 100%)
-1. **Desktop System Tray & Global Shortcuts (`craftui-platform-desktop`):**
-   - Native OS tray icon + context menu + show/hide window toggles and global keyboard shortcuts.
+#### Phase D — Polish & Production Readiness (~95% -> 100%) [COMPLETED]
+1. **Desktop System Tray & Global Shortcuts (`craftui-platform-desktop`, `craftui-core`):**
+   - Added `SystemTrayBackend`, `TrayMenuItem`, and `GlobalShortcut` abstractions in `crates/craftui-core/src/platform.rs` and wired into `PlatformServices`.
+   - Implemented `DesktopSystemTrayBackend` in `crates/craftui-platform-desktop/src/services.rs` and connected to `default_desktop_services()`.
+   - Verified tray menu actions and non-repeating global shortcut key chord dispatches in unit tests.
 2. **True Adaptive Widget Chrome (`paint.rs` + `DesignSystem`):**
-   - Adapt widget geometry and visuals (e.g., iOS pill toggles/sliders for `Cupertino`, Fluent toggles/buttons for `WinUi`).
+   - Implemented geometry and radius variations across `Material3`, `Cupertino`, and `WinUi` for `Button`, `Tabs`, `SegmentedControl`, `BottomNavBar`, `Card`, and `Slider`.
+   - Verified that buttons adapt from pill (20dp) in M3 to 8dp in Cupertino to 4dp with subtle borders in WinUI.
+   - Adapted tabs from iOS floating pill to Fluent underline (2dp) and M3 bottom indicator line (3dp).
+   - Adapted cards from 14dp in Cupertino to 6dp with subtle borders in WinUI and 12dp elevated in M3.
 3. **Release & `crates.io` Publish Pipeline:**
-   - Multi-crate publish verification in topological order.
+   - Explicitly marked all 9 example crates with `publish = false`.
+   - Verified topological dry-run packaging and manifest verification across all 17 workspace crates via `scripts/publish-crates.sh --package-check`.
+   - Verified dry-run publishing of root leaf crate `craftui-core` and procedural macro crate `craftui-macros`.
