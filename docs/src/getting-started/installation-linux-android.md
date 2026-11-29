@@ -24,13 +24,18 @@ macOS and Windows need no extra packages for desktop builds.
 
 ## 3. Get CraftUI
 
-CraftUI is not published on crates.io yet. Clone the repository and install the
-command-line tool from it:
+CraftUI v0.1.0 is published on crates.io. Install the official command-line tool and language server directly with Cargo:
+
+```bash
+cargo install craftui-cli craftui-lsp
+```
+
+Or install from source if developing the framework:
 
 ```bash
 git clone https://github.com/krinry/Craftui
 cd Craftui
-cargo install --path tools/craftui-cli
+cargo install --path tools/craftui-cli --path tools/craftui-lsp
 ```
 
 This installs the `craftui` command. Check your setup:

@@ -72,6 +72,11 @@ fn test_mcp_widget_catalog_tool() {
     assert!(all.content[0].text.contains("VirtualList"));
     assert!(all.content[0].text.contains("TextInput"));
     assert!(all.content[0].text.contains("Button"));
+    assert!(all.content[0].text.contains("Card"));
+    assert!(all.content[0].text.contains("RichTextEditor"));
+    assert!(all.content[0].text.contains("MediaPlayer"));
+    assert!(all.content[0].text.contains("DatePicker"));
+    assert!(all.content[0].text.contains("CustomShader"));
 
     // Filtered by Button
     let filtered = call_tool("craftui_widget_catalog", json!({ "widget": "Button" }));
@@ -89,6 +94,11 @@ fn test_mcp_scaffold_tool_generates_valid_cui() {
         "search_filter",
         "todo_list",
         "custom_card",
+        "media_player",
+        "rich_editor",
+        "date_time_picker",
+        "reorderable_list",
+        "drawer_nav",
     ];
     for t in templates {
         let res = call_tool(
@@ -130,6 +140,14 @@ fn test_mcp_explain_topics_and_rejections() {
         "animations",
         "virtual_list",
         "theming",
+        "custom_shaders",
+        "rich_text",
+        "media_player",
+        "system_tray",
+        "adaptive_chrome",
+        "i18n",
+        "plugins",
+        "multi_window",
     ];
     for topic in topics {
         let res = call_tool("craftui_explain", json!({ "topic": topic }));
@@ -207,6 +225,10 @@ fn test_mcp_resources_and_prompts() {
     assert!(cheatsheet.is_some());
     assert!(cheatsheet.unwrap().text.contains("Cheatsheet"));
 
+    let media = read_resource("craftui://templates/media");
+    assert!(media.is_some());
+    assert!(media.unwrap().text.contains("MediaPlayer"));
+
     let prompts = list_prompts();
     assert!(!prompts.is_empty());
 
@@ -219,4 +241,12 @@ fn test_mcp_resources_and_prompts() {
     assert_eq!(msgs.len(), 1);
     assert_eq!(msgs[0].role, "user");
     assert!(msgs[0].content.text.contains("HomeScreen"));
+
+    let scaffold_prompt = get_prompt(
+        "craftui_scaffold_project",
+        &json!({ "project_name": "task_tracker", "description": "Offline tasks" }),
+    );
+    assert!(scaffold_prompt.is_some());
+    let scaffold_msgs = scaffold_prompt.unwrap();
+    assert!(scaffold_msgs[0].content.text.contains("task_tracker"));
 }

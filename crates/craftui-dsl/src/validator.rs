@@ -644,7 +644,9 @@ pub fn events_for_widget(kind: &str) -> Vec<&'static str> {
 
 fn widget_supports_two_way(kind: &str, prop: &str) -> bool {
     match kind {
-        "TextInput" | "TextArea" | "input" => matches!(prop, "value" | "text"),
+        "TextInput" | "TextArea" | "RichTextEditor" | "input" => {
+            matches!(prop, "value" | "text")
+        }
         "Slider" => prop == "value",
         "SplitPane" => prop == "ratio",
         "Checkbox" | "Switch" => matches!(prop, "checked" | "value"),

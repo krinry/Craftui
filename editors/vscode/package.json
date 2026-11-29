@@ -75,6 +75,16 @@
         "category": "CraftUI"
       },
       {
+        "command": "craftui.doctor",
+        "title": "CraftUI: Run Toolchain Doctor",
+        "category": "CraftUI"
+      },
+      {
+        "command": "craftui.newProject",
+        "title": "CraftUI: Scaffold New Project",
+        "category": "CraftUI"
+      },
+      {
         "command": "craftui.restartLsp",
         "title": "CraftUI: Restart Language Server",
         "category": "CraftUI"

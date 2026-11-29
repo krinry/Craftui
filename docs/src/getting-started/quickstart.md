@@ -30,15 +30,15 @@ my_app/
     └── main.cui    The user interface
 ```
 
-> CraftUI is not on crates.io yet. Until it is, point the two dependencies in
-> `Cargo.toml` at a checkout of this repository:
+> CraftUI v0.1.0 is published on [crates.io](https://crates.io/crates/craftui).
+> `craftui new` automatically configures your dependencies in `Cargo.toml`:
 >
 > ```toml
 > [dependencies]
-> craftui = { path = "../Craftui/crates/craftui" }
+> craftui = "0.1.0"
 >
 > [build-dependencies]
-> craftui-dsl = { path = "../Craftui/crates/craftui-dsl" }
+> craftui-dsl = "0.1.0"
 > ```
 
 ## 2. The user interface: `ui/main.cui`

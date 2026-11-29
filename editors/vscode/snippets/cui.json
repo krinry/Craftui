@@ -103,5 +103,152 @@
       "}"
     ],
     "description": "CraftUI Animation Spec"
+  },
+  "Card Container": {
+    "prefix": "card",
+    "body": [
+      "Card {",
+      "    variant: ${1|Elevated,Filled,Outlined|};",
+      "    padding: ${2:16px};",
+      "    $0",
+      "}"
+    ],
+    "description": "CraftUI Material 3 / Adaptive Card"
+  },
+  "ListTile Item": {
+    "prefix": "tile",
+    "body": [
+      "ListTile {",
+      "    title: \"${1:Item Title}\";",
+      "    subtitle: \"${2:Item subtitle description}\";",
+      "    leading: \"${3:star}\";",
+      "    on_tap => {",
+      "        $0",
+      "    }",
+      "}"
+    ],
+    "description": "CraftUI List Item Tile"
+  },
+  "AppBar Header": {
+    "prefix": "appbar",
+    "body": [
+      "AppBar {",
+      "    title: \"${1:Application Title}\";",
+      "    elevation: ${2:4};",
+      "    leading_icon: \"${3:menu}\";",
+      "    on_leading_tap => {",
+      "        $0",
+      "    }",
+      "}"
+    ],
+    "description": "CraftUI Top App Bar"
+  },
+  "Drawer Panel": {
+    "prefix": "drawer",
+    "body": [
+      "Drawer {",
+      "    open <=> ${1:is_drawer_open};",
+      "    width: ${2:280};",
+      "    on_close => {",
+      "        ${1:is_drawer_open} = false;",
+      "    }",
+      "    $0",
+      "}"
+    ],
+    "description": "CraftUI Navigation Drawer"
+  },
+  "DatePicker Calendar": {
+    "prefix": "datepicker",
+    "body": [
+      "DatePicker {",
+      "    value <=> ${1:selected_date};",
+      "    on_change => {",
+      "        $0",
+      "    }",
+      "}"
+    ],
+    "description": "CraftUI Calendar DatePicker"
+  },
+  "TimePicker Clock": {
+    "prefix": "timepicker",
+    "body": [
+      "TimePicker {",
+      "    value <=> ${1:selected_time};",
+      "    use_24h: ${2:true};",
+      "    on_change => {",
+      "        $0",
+      "    }",
+      "}"
+    ],
+    "description": "CraftUI Clock TimePicker"
+  },
+  "ReorderableList": {
+    "prefix": "reorder",
+    "body": [
+      "ReorderableList {",
+      "    items <=> ${1:items_signal};",
+      "    selected <=> ${2:selected_idx};",
+      "    row_height: ${3:48};",
+      "    on_reorder => {",
+      "        $0",
+      "    }",
+      "}"
+    ],
+    "description": "CraftUI Drag-and-Drop Reorderable List"
+  },
+  "MediaPlayer": {
+    "prefix": "media",
+    "body": [
+      "MediaPlayer {",
+      "    source: \"${1:https://example.com/stream.mp4}\";",
+      "    autoplay: ${2:false};",
+      "    show_controls: ${3:true};",
+      "    on_toggle_play => {",
+      "        $0",
+      "    }",
+      "}"
+    ],
+    "description": "CraftUI Hardware Media Player"
+  },
+  "RichTextEditor": {
+    "prefix": "rich",
+    "body": [
+      "RichTextEditor {",
+      "    value <=> ${1:document_body};",
+      "    placeholder: \"${2:Enter rich styled text...}\";",
+      "    font_size: ${3:15px};",
+      "    flex_grow: 1.0;",
+      "    on_change => {",
+      "        $0",
+      "    }",
+      "}"
+    ],
+    "description": "CraftUI Formatted Rich Text Editor"
+  },
+  "CustomShader": {
+    "prefix": "shader",
+    "body": [
+      "CustomShader {",
+      "    shader_id: ${1:1};",
+      "    width: ${2:100%};",
+      "    height: ${3:240px};",
+      "    $0",
+      "}"
+    ],
+    "description": "CraftUI Custom WGSL Shader Surface"
+  },
+  "BottomNavBar": {
+    "prefix": "bottomnav",
+    "body": [
+      "BottomNavBar {",
+      "    items: [\"${1:Home}\", \"${2:Search}\", \"${3:Settings}\"];",
+      "    icons: [\"${4:home}\", \"${5:search}\", \"${6:settings}\"];",
+      "    selected <=> ${7:active_tab};",
+      "    on_change => {",
+      "        $0",
+      "    }",
+      "}"
+    ],
+    "description": "CraftUI Mobile Bottom Navigation Bar"
   }
 }

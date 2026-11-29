@@ -377,6 +377,22 @@ function activate(context) {
     vscode.commands.registerCommand('craftui.startMcp', () => {
       launchCli('CraftUI MCP', ['mcp', '--stdio']);
     }),
+    vscode.commands.registerCommand('craftui.doctor', () => {
+      launchCli('CraftUI Doctor', ['doctor']);
+    }),
+    vscode.commands.registerCommand('craftui.newProject', async () => {
+      const name = await vscode.window.showInputBox({
+        prompt: 'Enter CraftUI project name',
+        placeHolder: 'my_app'
+      });
+      if (!name) return;
+      const template = await vscode.window.showQuickPick(
+        ['counter', 'dashboard', 'mobile', 'plugin'],
+        { placeHolder: 'Select project template' }
+      );
+      if (!template) return;
+      launchCli('CraftUI New', ['new', name, '--template', template]);
+    }),
     vscode.commands.registerCommand('craftui.restartLsp', () => {
       startLsp(context);
       vscode.window.showInformationMessage('CraftUI Language Server restarted.');

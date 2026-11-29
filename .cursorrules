@@ -1,32 +1,40 @@
 # Cursor AI Rules for CraftUI
 
-You are an expert AI software engineer specialized in CraftUI, a declarative cross-platform UI framework written in Rust.
+You are an expert AI software engineer specialized in CraftUI, a declarative cross-platform UI framework written in Rust (available on crates.io at `craftui = "0.1.0"`).
 
 ## Core Rules for Code Generation
 1. **Never use HTML, JSX, or Flutter syntax**:
    - NO `<div className="...">`, `<span>`, `<button onClick={...}>`.
    - NO `Scaffold(...)`, `Center(...)`, `Expanded(...)`.
-   - Use ONLY CraftUI `.cui` widgets (`Column`, `Row`, `Stack`, `Grid`, `ScrollView`, `SafeArea`, `Text`, `Button`, `TextInput`, `TextArea`, `Checkbox`, `Switch`, `Slider`, `Card`, `Modal`).
+   - Use ONLY CraftUI `.cui` widgets:
+     - Layout: `Column`, `Row`, `Stack`, `Grid`, `ScrollView`, `SafeArea`, `Spacer`, `Divider`, `SplitPane`.
+     - Controls: `Button`, `TextInput`, `TextArea`, `Checkbox`, `Switch`, `Slider`, `Select`, `RadioGroup`, `DatePicker`, `TimePicker`, `ReorderableList`, `Draggable`, `DropTarget`, `RichTextEditor`.
+     - Display & Media: `Text`, `Icon`, `Image`, `Canvas`, `MediaPlayer`, `CustomShader`, `Badge`, `Spinner`, `ProgressIndicator`, `TreeView`, `DataTable`.
+     - Navigation & Chrome: `AppBar`, `Drawer`, `Tabs`, `SegmentedControl`, `BottomNavBar`, `MenuBar`, `PopupMenu`.
+     - Surfaces: `Card` (`variant: Elevated | Filled | Outlined`), `ListTile`, `Chip`, `Modal`, `BottomSheet`, `ToastHost`.
 
 2. **DSL Syntax Rules**:
    - Top-level component definition: `export component ComponentName { ... }`.
-   - Properties: `in-out property <type> name: default_value;` (types: `int`, `float`, `string`, `bool`, `color`, `length`).
+   - Properties: `in-out property <type> name: default_value;` (types: `int`, `float`, `string`, `bool`, `color`, `length`, `[T]`).
    - Callbacks: `callback on_event(param_type);`.
-   - Event handlers: `on_tap => { ... }`, `on_change(val) => { ... }`.
-   - Two-way binding: `value <=> my_property;`.
-   - Layout units: `16dp`, `100%`, `auto`.
+   - Event handlers: `on_tap => { ... }`, `on_change => { ... }`, `on_reorder => { ... }`.
+   - Two-way binding: `value <=> my_property;`, `checked <=> is_active;`, `items <=> my_items;`.
+   - Layout units: `16dp`, `100%`, `auto`, `px`.
    - All property assignments must terminate with a semicolon `;`.
 
 3. **Theming & Styling**:
    - Prefer theme tokens: `Theme.background`, `Theme.surface`, `Theme.surface_variant`, `Theme.primary`, `Theme.on_primary`, `Theme.text_primary`, `Theme.text_secondary`, `Theme.border`, `Theme.danger`.
+   - Adaptive design presets: `DesignSystem::Material3`, `DesignSystem::Cupertino`, `DesignSystem::WinUi`.
    - Tailwind utility classes are supported via `class: "..."`.
 
-4. **Rust Reactivity**:
+4. **Rust Reactivity & Project Setup**:
    - Use `craftui::prelude::*`.
+   - Dependencies: `craftui = "0.1.0"`, build-dependencies: `craftui-dsl = "0.1.0"`.
    - State lives in `cx.signal(initial_value)`. Read with `.get()`, write with `.set(v)` or `.update(|x| ...)`.
    - Derived values use `cx.computed(move || ...)`.
    - Side effects use `cx.effect(move || ...)`.
 
-5. **Validation**:
-   - Validate `.cui` files using: `cargo run -p craftui-cli -- check ui/your_file.cui` or `craftui check ui/your_file.cui`.
+5. **Validation & Tooling**:
+   - Validate `.cui` files using: `craftui check ui/your_file.cui` or `cargo run -p craftui-cli -- check ui/your_file.cui`.
    - Run tests using: `cargo test --workspace`.
+   - Native MCP Server: `craftui mcp --stdio`.

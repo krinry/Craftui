@@ -696,6 +696,35 @@ pub fn lookup_hover(text: &str, pos: Position) -> Option<Hover> {
         "Modal" | "BottomSheet" => {
             "Focus-trapping overlay / sheet with backdrop click & `Escape` dismissal (`open`, `on_close`)."
         }
+        "Card" | "ElevatedCard" | "FilledCard" | "OutlinedCard" => {
+            "Adaptive surface card panel container with platform-specific chrome (`variant`, `background`, `border_radius`)."
+        }
+        "ListTile" => {
+            "Standard list item row (`title`, `subtitle`, `leading`, `trailing`, `selected`, `on_tap`)."
+        }
+        "Chip" | "FilterChip" | "ActionChip" | "ChoiceChip" | "InputChip" => {
+            "Selectable or action chip (`label`, `icon`, `<=> selected`, `on_tap`, `on_change`)."
+        }
+        "AppBar" => {
+            "Top application bar header with title, elevation, and leading icon (`title`, `leading_icon`, `elevation`, `on_tap`)."
+        }
+        "Drawer" => "Slide-out navigation drawer panel (`<=> open`, `width`, `on_close`).",
+        "BottomNavBar" => {
+            "Mobile bottom navigation bar with icons and labels (`items`, `icons`, `<=> selected`, `on_change`)."
+        }
+        "FloatingActionButton" => {
+            "High-emphasis circular action button (`icon`, `label`, `foreground`, `background`, `on_tap`)."
+        }
+        "HtmlView" => "Embedded webview surface with two-way IPC messaging (`src`, `html`, `url`).",
+        "MediaPlayer" | "VideoPlayer" | "AudioPlayer" => {
+            "Hardware-accelerated media player with transport controls (`source`, `autoplay`, `show_controls`, `on_toggle_play`)."
+        }
+        "RichTextEditor" => {
+            "Interactive formatted rich-text editor with bold/italic toolbar and styled spans (`<=> value`, `placeholder`, `font_size`, `on_change`)."
+        }
+        "CustomShader" => {
+            "Custom WGSL fragment shader surface rendering user-registered GPU pipeline shaders (`shader_id`)."
+        }
         "PlatformView" => "Native platform view / texture hole-punch container.",
         "DatePicker" => {
             "Interactive calendar date picker (`<=> value: string` in `YYYY-MM-DD`, `on_change`)."

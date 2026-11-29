@@ -30,6 +30,18 @@ pub fn list_resources() -> Vec<Resource> {
             description: Some("Production login form with input validation in .cui".to_string()),
             mime_type: Some("text/plain".to_string()),
         },
+        Resource {
+            uri: "craftui://templates/media".to_string(),
+            name: "Media Player Template".to_string(),
+            description: Some("Hardware-accelerated media player screen in .cui".to_string()),
+            mime_type: Some("text/plain".to_string()),
+        },
+        Resource {
+            uri: "craftui://templates/plugin".to_string(),
+            name: "MethodChannel Plugin Template".to_string(),
+            description: Some("Cross-platform MethodChannel plugin crate structure".to_string()),
+            mime_type: Some("text/plain".to_string()),
+        },
     ]
 }
 
@@ -81,6 +93,75 @@ pub fn read_resource(uri: &str) -> Option<ResourceContent> {
         TextInput { placeholder: "Password"; value <=> password; }
         Button { text: "Sign In"; on_tap => { on_submit(email, password); } }
     }
+}"#
+            .to_string(),
+        }),
+        "craftui://templates/media" => Some(ResourceContent {
+            uri: uri.to_string(),
+            mime_type: Some("text/plain".to_string()),
+            text: r#"export component MediaView {
+    in-out property <string> source: "https://example.com/sample.mp4";
+    in-out property <bool> is_playing: false;
+    callback on_play_pause();
+
+    Container {
+        width: 100%;
+        height: 100%;
+        background: #0f172a;
+        padding: 16px;
+
+        Column {
+            gap: 16px;
+            align: Center;
+
+            Text { text: "CraftUI Media Player"; font_size: 20px; color: #ffffff; }
+
+            MediaPlayer {
+                width: 100%;
+                height: 260px;
+                source: source;
+                autoplay: false;
+                show_controls: true;
+                on_toggle_play => {
+                    is_playing = !is_playing;
+                    on_play_pause();
+                }
+            }
+        }
+    }
+}"#
+            .to_string(),
+        }),
+        "craftui://templates/plugin" => Some(ResourceContent {
+            uri: uri.to_string(),
+            mime_type: Some("text/plain".to_string()),
+            text: r#"// Cargo.toml
+// [dependencies]
+// craftui-core = "0.1.0"
+// serde_json = "1.0"
+
+use craftui_core::{CraftError, CraftPlugin, MethodCall, PluginRegistry, Result};
+use serde_json::{Value, json};
+
+pub const CHANNEL_NAME: &str = "dev.craftui.plugin.example";
+
+pub struct Plugin;
+
+impl CraftPlugin for Plugin {
+    fn name(&self) -> &str {
+        CHANNEL_NAME
+    }
+
+    fn handle(&self, call: &MethodCall) -> Result<Value> {
+        match call.method.as_str() {
+            "ping" => Ok(json!({ "pong": true, "channel": CHANNEL_NAME })),
+            other => Err(CraftError::Platform(format!("unknown method `{other}`"))),
+        }
+    }
+}
+
+pub fn register(registry: &PluginRegistry) {
+    registry.register(Plugin);
 }"#
             .to_string(),
         }),

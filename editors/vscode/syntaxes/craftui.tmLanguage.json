@@ -82,7 +82,7 @@
       "patterns": [
         {
           "name": "entity.name.class.widget.cui",
-          "match": "\\b(SafeArea|SegmentedControl|Accordion|DataTable|Spinner|Badge|SplitPane|ToastHost|Modal|BottomSheet|PlatformView|View|Container|Column|Row|Grid|Stack|Spacer|Divider|Text|Button|ImageView|Image|Icon|Canvas|ScrollView|VirtualList|VirtualGrid|TextInput|TextArea|Checkbox|Switch|Slider|Tabs|TabBar|Select|Dropdown|RadioGroup|PopupMenu|Tooltip|ProgressIndicator)\\b"
+          "match": "\\b(SafeArea|SegmentedControl|BottomNavBar|FloatingActionButton|Accordion|DataTable|Spinner|CircularProgressIndicator|ProgressIndicator|LinearProgressIndicator|Badge|SplitPane|ToastHost|Modal|BottomSheet|PlatformView|HtmlView|View|Container|Column|Row|Grid|Stack|Spacer|Divider|HorizontalDivider|VerticalDivider|Text|Button|FilledButton|ElevatedButton|TonalButton|FilledTonalButton|OutlinedButton|TextButton|IconButton|FilledIconButton|TonalIconButton|OutlinedIconButton|SegmentedButton|ImageView|Image|Icon|Canvas|ScrollView|VirtualList|VirtualGrid|TextInput|TextArea|Checkbox|CheckBoxTile|Switch|Slider|Tabs|TabBar|Select|Dropdown|RadioGroup|RadioButtonTile|PopupMenu|Tooltip|Card|ElevatedCard|FilledCard|OutlinedCard|ListTile|Chip|FilterChip|ActionChip|ChoiceChip|InputChip|AppBar|Drawer|DatePicker|TimePicker|TreeView|ReorderableList|MenuBar|Draggable|DropTarget|MediaPlayer|VideoPlayer|AudioPlayer|RichTextEditor|CustomShader|SnackBar|Dialog)\\b"
         }
       ]
     },
@@ -94,7 +94,7 @@
         },
         {
           "name": "support.class.builtin.cui",
-          "match": "\\b(Theme|Easing|SafeArea|Pointer|Center|Start|End|Stretch|Baseline|SpaceBetween|SpaceAround|SpaceEvenly|Horizontal|Vertical|Contain|Cover|Fill|ScaleDown)\\b"
+          "match": "\\b(Theme|ThemeMode|Material3|Cupertino|WinUi|Elevated|Filled|Outlined|Light|Dark|Amoled|HighContrast|Easing|SafeArea|Pointer|Center|Start|End|Stretch|Baseline|SpaceBetween|SpaceAround|SpaceEvenly|Horizontal|Vertical|Contain|Cover|Fill|ScaleDown)\\b"
         }
       ]
     },

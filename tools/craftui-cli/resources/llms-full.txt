@@ -4,12 +4,43 @@ This document is a complete, dense technical specification of the CraftUI framew
 
 ---
 
-## 1. Core Architecture
+## 1. Core Architecture & Crates.io Setup
 
-CraftUI combines:
-1. **`.cui` DSL**: Declarative layout and UI tree compiled to Rust structs via `craftui-dsl` build macro or interpreted by `craftui-runtime` in dev mode.
+CraftUI v0.1.0 is published on [crates.io](https://crates.io/crates/craftui). It combines:
+1. **`.cui` DSL**: Declarative layout and UI tree compiled to Rust structs via `craftui-dsl` build macro (`build.rs`) or interpreted by `craftui-runtime` in dev hot-reload mode.
 2. **Reactive Rust Engine**: State and application logic live in Rust using fine-grained reactivity (`Scope`, `Signal`, `Computed`, `Effect`).
-3. **Multi-backend Canvas Renderer**: Direct GPU rendering via `wgpu` / `vello` or CPU rendering via `tiny-skia`.
+3. **Multi-backend Canvas Renderer**: Direct GPU rendering via `wgpu` / `vello` or CPU rendering via `tiny-skia` with hardware custom WGSL fragment shader pipelines.
+
+### Crates.io Dependencies (`Cargo.toml`)
+```toml
+[package]
+name = "my_app"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+craftui = "0.1.0"
+
+[build-dependencies]
+craftui-dsl = "0.1.0"
+```
+
+### Compiler Build Script (`build.rs`)
+```rust
+fn main() {
+    println!("cargo:rerun-if-changed=ui");
+    println!("cargo:rerun-if-changed=craftui.toml");
+    let out_dir = std::path::PathBuf::from(std::env::var("OUT_DIR").expect("OUT_DIR"));
+    craftui_dsl::compile_cui_dir("ui", &out_dir).expect("failed compiling .cui templates");
+}
+```
+
+### CLI Toolchain
+```bash
+cargo install craftui-cli craftui-lsp
+craftui new my_app --template counter
+craftui run --platform desktop
+```
 
 ---
 
@@ -22,7 +53,7 @@ A `.cui` file defines components, imports, structs, and enums:
 // Imports
 import { Header, NavButton } from "components.cui"
 
-// Record struct (e.g. for lists)
+// Record struct (e.g. for lists or models)
 struct NoteItem {
     id: int,
     title: string,
@@ -38,7 +69,7 @@ enum FilterState {
 
 // Exported Component
 export component AppRoot {
-    // In-out properties (read/write from Rust or parent)
+    // In-out properties (read/write from Rust or parent caller)
     in-out property <string> app_title: "CraftUI App";
     in-out property <int> counter: 0;
     in-out property <bool> is_loading: false;
@@ -51,36 +82,38 @@ export component AppRoot {
     callback on_refresh();
 
     // UI Tree
-    Column {
-        width: 100%;
-        height: 100%;
-        background: Theme.background;
-        padding: 16dp;
-        gap: 12dp;
+    SafeArea {
+        Column {
+            width: 100%;
+            height: 100%;
+            background: Theme.background;
+            padding: 16dp;
+            gap: 12dp;
 
-        Text {
-            text: app_title;
-            font_size: 24;
-            font_weight: Bold;
-            color: Theme.text_primary;
-        }
-
-        Row {
-            gap: 8dp;
-            align: Center;
-
-            Button {
-                text: "Increment";
-                background: Theme.primary;
-                foreground: Theme.on_primary;
-                on_tap => { counter += 1; }
+            Text {
+                text: app_title;
+                font_size: 24;
+                font_weight: Bold;
+                color: Theme.text_primary;
             }
 
-            Button {
-                text: "Refresh";
-                background: Theme.surface_variant;
-                foreground: Theme.text_primary;
-                on_tap => { on_refresh(); }
+            Row {
+                gap: 8dp;
+                align: Center;
+
+                Button {
+                    text: "Increment";
+                    background: Theme.primary;
+                    foreground: Theme.on_primary;
+                    on_tap => { counter += 1; }
+                }
+
+                Button {
+                    text: "Refresh";
+                    background: Theme.surface_variant;
+                    foreground: Theme.text_primary;
+                    on_tap => { on_refresh(); }
+                }
             }
         }
     }
@@ -98,7 +131,7 @@ export component AppRoot {
 - Custom defined `struct` or `enum`
 
 ### 2.3 Property Declarations
-- `in-out property <type> name: default_value;` (Accessible and bindable from Rust)
+- `in-out property <type> name: default_value;` (Accessible and bindable from Rust controller)
 - `property <type> name: default_value;` (Component-internal state)
 - `callback name(param_type, ...);` (Callable from `.cui`, implemented in Rust)
 
@@ -127,11 +160,17 @@ for item in items : Row {
 ```
 
 ### 2.5 Two-Way Binding (`<=>`)
-Use `<=>` to synchronize input widgets with properties:
+Use `<=>` to synchronize state between reactive properties and inputs:
 ```cui
 TextInput {
     placeholder: "Search notes...";
     value <=> query;
+}
+DatePicker {
+    value <=> selected_date;
+}
+Switch {
+    checked <=> is_active;
 }
 ```
 
@@ -139,131 +178,148 @@ TextInput {
 
 ## 3. Built-In Widget Reference
 
-### 3.1 Layout Widgets
-- **`Column`**: Vertical flexbox layout.
-  - Properties: `gap`, `align` (`Start`, `Center`, `End`, `Stretch`), `justify` (`Start`, `Center`, `End`, `SpaceBetween`, `SpaceAround`, `SpaceEvenly`)
-- **`Row`**: Horizontal flexbox layout.
-  - Properties: `gap`, `align`, `justify`
-- **`Stack`**: Overlapping layer container. Position children with `top`, `bottom`, `left`, `right`.
-- **`Grid`**: Multi-column grid. Properties: `columns: 2;`, `gap`, `align`, `justify`.
-- **`ScrollView`**: Scrollable viewport. Properties: `direction: Vertical;` or `Horizontal;`.
-- **`SafeArea`**: Inset padding avoiding notches, system status bars, and home indicators.
-- **`Spacer`**: Flexible space. Use `flex_grow: 1.0;` to push siblings.
-- **`Divider`**: Separation line. Properties: `direction: Horizontal;`, `thickness: 1;`, `color: Theme.border;`.
-- **`SplitPane`**: Resizable two-pane divider. Properties: `direction`, `ratio <=> split_val;`, `min_first`, `min_second`.
+### 3.1 Layout & Structure
+- **`Column`**: Vertical flexbox layout (`gap`, `align`, `justify`, `padding`, `width`, `height`).
+- **`Row`**: Horizontal flexbox layout (`gap`, `align`, `justify`, `padding`, `width`, `height`).
+- **`Stack`**: Layered Z-order container (`top`, `bottom`, `left`, `right`, `clip`).
+- **`Grid`**: Multi-column grid (`columns: 3;`, `gap`, `align`, `justify`).
+- **`ScrollView`**: Kinetic scrolling container (`direction: Vertical | Horizontal`).
+- **`SafeArea`**: Inset padding avoiding notches, dynamic islands, status bars, and on-screen keyboards.
+- **`Spacer`**: Flexible empty space node (`flex_grow: 1.0;`).
+- **`Divider`**: Hairline separation line (`direction: Horizontal | Vertical;`, `thickness: 1;`, `color: Theme.border;`).
+- **`SplitPane`**: Resizable two-pane container (`direction`, `ratio <=> split;`, `min_first`, `min_second`, `divider_size`).
 
-### 3.2 Basic Primitives
-- **`Text`**: Text display.
-  - Properties: `text`, `font_size`, `font_weight` (`Normal`, `Medium`, `SemiBold`, `Bold`), `color`, `max_lines`, `wrap`
-- **`Button`**: Interactive tap target.
-  - Properties: `text`, `background`, `foreground`, `border_radius`, `padding_x`, `padding_y`, `disabled`
-  - Events: `on_tap => { ... }`
-- **`TextInput`**: Single-line text input.
-  - Properties: `value <=> prop;`, `placeholder`, `font_size`, `font_weight`, `disabled`
-  - Events: `on_change(new_text) => { ... }`, `on_submit => { ... }`
-- **`TextArea`**: Multi-line text input.
-  - Properties: `value <=> prop;`, `placeholder`, `font_size`, `flex_grow: 1.0;`
-- **`Checkbox`**: Binary toggle box.
-  - Properties: `checked <=> is_checked;`, `label`
-  - Events: `on_change => { ... }` (exposes local `checked: bool`)
-- **`Switch`**: Slider toggle.
-  - Properties: `checked <=> is_active;`
-  - Events: `on_change => { ... }` (exposes local `checked: bool`)
-- **`Slider`**: Numeric continuous slider.
-  - Properties: `value <=> num_val;`, `min: 0.0;`, `max: 100.0;`, `label`
-  - Events: `on_change => { ... }` (exposes local `value: float`)
-- **`Icon`**: Vector SVG icon.
-  - Properties: `svg: "edit";` (or icon name), `size: 24;`, `color: Theme.text_primary;`
-- **`Image`**: Bitmap image.
-  - Properties: `source: "path.png";`, `width`, `height`, `fit: Cover;`
-- **`Canvas`**: Custom drawing surface.
-  - Properties: `on_paint => { ... }`, `on_pointer => { ... }`
+### 3.2 Controls & Inputs
+- **`Button`**: Accessible push button with adaptive chrome across Material 3, Cupertino, and WinUI (`text`, `background`, `foreground`, `disabled`, `on_tap => {}`).
+- **`TextInput`**: Single-line text input (`value <=> prop;`, `placeholder`, `disabled`, `on_change`, `on_submit`).
+- **`TextArea`**: Multi-line text editor (`value <=> prop;`, `placeholder`, `flex_grow: 1.0;`).
+- **`Checkbox`**: Binary check toggle (`checked <=> is_checked;`, `label`, `on_change`).
+- **`Switch`**: Sliding toggle switch (`checked <=> is_on;`, `label`, `on_change`).
+- **`Slider`**: Continuous or stepped numeric range slider (`value <=> val;`, `min`, `max`, `step`, `on_change`).
+- **`Select` / `Dropdown`**: Dropdown single-choice picker (`options`, `selected <=> idx;`, `placeholder`, `on_change`).
+- **`RadioGroup`**: Mutually exclusive radio options (`options`, `selected <=> idx;`, `direction`, `on_change`).
+- **`DatePicker`**: Calendar date selector (`value <=> date_str;` in `YYYY-MM-DD`, `on_change`).
+- **`TimePicker`**: Clock time selector (`value <=> time_str;` in `HH:MM`, `use_24h: true;`, `on_change`).
+- **`ReorderableList`**: Drag-to-reorder list bound to array signals (`items <=> list;`, `selected <=> idx;`, `row_height`, `on_reorder => {}`).
+- **`Draggable`**: Drag source container (`payload: "data";`).
+- **`DropTarget`**: Drop zone (`accept_prefix: "prefix";`, `on_drop => {}`).
+- **`RichTextEditor`**: Rich formatted text editor with styled spans, B/I/U toolbar, undo/redo (`value <=> doc;`, `placeholder`, `on_change`).
 
-### 3.3 Panels & Overlays
-- **`Card`**: Elevated surface card.
-  - Properties: `variant: Elevated;` (or `Filled`, `Outlined`), `background`, `border_radius`
-- **`Modal`**: Center dialog overlay.
-  - Properties: `open <=> is_modal_open;`, `title: "Confirm";`
-- **`BottomSheet`**: Mobile slide-up sheet.
-  - Properties: `open <=> is_sheet_open;`
-- **`ToastHost`**: Toast notification overlay container.
-- **`VirtualList`**: High-performance windowed recycling list for 10,000+ items.
-- **`DataTable`**: Tabular data display with sorting and selection.
+### 3.3 Display & Media
+- **`Text`**: Multi-script text label (`text`, `font_size`, `font_weight`, `color`, `max_lines`, `overflow`).
+- **`Icon`**: Vector SVG icon (`svg: "name";`, `size: 24;`, `color: Theme.text_primary;`).
+- **`Image`**: Bitmap image viewport (`source: "path.png";`, `fit: Cover;`, `border_radius`).
+- **`Canvas`**: Immediate-mode vector painting canvas (`on_paint => {}`, `on_pointer => {}`).
+- **`MediaPlayer`**: Hardware-accelerated audio/video player (`source: "url";`, `autoplay`, `show_controls`, `on_toggle_play => {}`).
+- **`CustomShader`**: Custom hardware WGSL fragment shader surface (`shader_id: 1;`, `width`, `height`).
+- **`Badge`**: Status indicator pill (`label`, `icon`, `background`, `color`).
+- **`TreeView`**: Hierarchical collapsible tree view (`items: ["A/1", "A/2"]`, `selected <=> idx;`, `row_height`).
+- **`DataTable`**: Tabular data table with sorted columns (`columns`, `rows`, `selected <=> idx;`, `striped: true;`, `row_height`).
 
----
-
-## 4. Common Layout & Styling Properties
-
-Every widget accepts common layout properties:
-- **Dimensions**: `width: 100%;`, `width: 300dp;`, `height: auto;`, `min_width: 0dp;`, `min_height: 0dp;`, `max_width: 720dp;`
-- **Padding & Margin**: `padding: 16dp;`, `padding_x: 12dp;`, `padding_y: 8dp;`, `margin: 10dp;`
-- **Flexbox**: `flex_grow: 1.0;`, `flex_shrink: 1.0;`, `flex_basis: 0dp;`
-- **Appearance**: `background: Theme.surface;`, `border_radius: 8dp;`, `border_color: Theme.border;`, `border_width: 1dp;`, `opacity: 0.9;`, `visible: true;`
-- **Tailwind Utility Classes**: `class: "bg-[#0E2938] text-white rounded-lg p-4 shadow-md";`
+### 3.4 Navigation & Surfaces
+- **`Card`**: Adaptive panel container (`variant: Elevated | Filled | Outlined;`, `background`, `border_radius`).
+- **`ListTile`**: Item row matching Flutter ListTile (`title`, `subtitle`, `leading`, `trailing`, `selected`, `on_tap => {}`).
+- **`Chip`**: Filter or action chip (`label`, `icon`, `selected <=> is_sel;`, `on_tap => {}`).
+- **`AppBar`**: Top header bar with title and actions (`title`, `leading_icon`, `elevation`, `on_tap => {}`).
+- **`Drawer`**: Slide-out navigation drawer panel (`open <=> is_open;`, `width: 280;`, `on_close => {}`).
+- **`Tabs`**: Tab navigation bar (`tabs`, `active <=> idx;`, `on_change => {}`).
+- **`SegmentedControl`**: Segmented pill switch (`items`, `selected <=> idx;`, `on_change => {}`).
+- **`BottomNavBar`**: Mobile bottom navigation bar (`items`, `icons`, `selected <=> idx;`, `on_change => {}`).
+- **`MenuBar`**: Desktop application horizontal menu bar (`menus: ["File:New,Open,Exit"]`, `on_select => {}`).
+- **`FloatingActionButton`**: Floating action button (`icon`, `label`, `foreground`, `background`, `on_tap => {}`).
+- **`Accordion`**: Expandable disclosure panel (`title`, `expanded <=> is_open;`, `on_toggle => {}`).
+- **`ToastHost`**: Ephemeral notification stack (`items: [ToastItem]`, `on_dismiss => {}`).
+- **`Modal`**: Center dialog overlay with backdrop (`open <=> is_open;`, `on_close => {}`).
+- **`BottomSheet`**: Mobile slide-up sheet (`open <=> is_open;`, `on_close => {}`).
+- **`PlatformView`**: Native OS view hole-punch embedding (`view_id`).
+- **`HtmlView`**: Embedded webview with two-way IPC (`src`, `html`, `url`).
+- **`VirtualList`**: High-performance windowed recycling list for 10,000+ items (`item_count`, `item_extent`).
 
 ---
 
-## 5. Built-In Theme Tokens
+## 4. Theme Tokens & Design Presets
 
-Always prefer Theme tokens over hardcoded colors for dark/light mode consistency:
-- `Theme.background`: Main screen background.
+Always prefer Theme tokens over hardcoded colors:
+- `Theme.background`: Main window background.
 - `Theme.surface`: Surface for cards, dialogs, and panels.
-- `Theme.surface_variant`: Slightly contrasting surface (inputs, secondary buttons).
+- `Theme.surface_variant`: Inputs, chips, secondary surfaces.
 - `Theme.primary`: Main brand accent color.
-- `Theme.on_primary`: Text/icon color drawn on top of `Theme.primary`.
-- `Theme.text_primary`: High-emphasis text.
+- `Theme.on_primary`: Text/icon color drawn on `Theme.primary`.
+- `Theme.text_primary`: High-contrast body text.
 - `Theme.text_secondary`: Medium-emphasis text (subtitles, placeholders).
 - `Theme.border`: Outlines and divider borders.
-- `Theme.danger`: Error, warning, and destructive actions.
-- `Theme.on_error`: Text/icon color drawn on top of `Theme.danger`.
+- `Theme.danger`: Error and destructive actions.
+- `Theme.on_error`: Text/icon color drawn on `Theme.danger`.
+
+Adaptive presets (`DesignSystem::{Material3, Cupertino, WinUi}`) automatically adapt widget geometries (`Button`, `Tabs`, `SegmentedControl`, `BottomNavBar`, `Card`).
 
 ---
 
-## 6. Rust Reactivity & Controller Integration
+## 5. Rust Reactivity & Controllers
 
-### 6.1 Creating State & Signals
+### 5.1 State & Lifecycle
 ```rust
 use craftui::prelude::*;
 
-// In a setup function or App controller
 let cx = Scope::root();
-
-// Reactive signals
 let count = cx.signal(0);
-let title = cx.signal(String::from("My Note"));
+let query = cx.signal(String::new());
 
-// Computed derived values
-let doubled = cx.computed(move || count.get() * 2);
+// Computed values
+let is_valid = cx.computed(move || query.get().len() >= 3);
 
-// Effects for side effects / persistence
+// Side-effects
 cx.effect(move || {
-    println!("Current count: {}", count.get());
+    println!("Count updated: {}", count.get());
 });
 ```
 
-### 6.2 Mounting the `.cui` Component
-When compiling `ui/app.cui` with component `AppRoot`:
-`build.rs` generates Rust code providing `AppRootScreen::new(cx)`.
-
+### 5.2 Component Screen Binding
 ```rust
 use craftui::prelude::*;
-use crate::model::MyData;
 
 pub fn mount_app(cx: Scope, tree: &mut WidgetTree) -> NodeId {
     let screen = AppRootScreen::new(cx);
 
-    // Bind Rust signals to screen properties
     let count_signal = cx.signal(0);
     screen.counter.bind(count_signal);
 
-    // Handle callbacks
-    screen.on_submit.set(cx, move |query: String| {
-        println!("User submitted: {}", query);
+    screen.on_submit.set(cx, move |val: String| {
+        println!("Submitted: {val}");
     });
 
     screen.root_node()
 }
 ```
+
+---
+
+## 6. Native Features & Integrations
+
+### 6.1 Custom WGSL Shaders
+```rust
+let mut reg = ShaderRegistry::global().write().unwrap();
+let shader_id = reg.register("plasma", WGSL_SOURCE, UNIFORMS_SIZE);
+```
+
+### 6.2 Desktop System Tray & Global Shortcuts
+```rust
+let tray = DesktopSystemTrayBackend::new()?;
+tray.set_tooltip("CraftUI App");
+tray.register_global_shortcut(GlobalShortcut::new("Ctrl+Shift+D"), move || {
+    println!("Shortcut triggered");
+});
+```
+
+### 6.3 Internationalization & RTL
+```rust
+tree.set_locale("ar-EG");
+tree.set_direction(TextDirection::Rtl);
+```
+
+### 6.4 MethodChannel Plugins
+Scaffold with `craftui new my_plugin --template plugin`.
+Implements `CraftPlugin` with channel name and `handle(&self, call: &MethodCall) -> Result<Value>`.
 
 ---
 
@@ -273,6 +329,7 @@ When generating CraftUI code:
 1. **Never generate HTML / JSX tags**: `<div className="...">`, `<button onClick={...}>` do NOT exist.
 2. **Never generate Flutter code**: `Scaffold(body: ...)` does NOT exist.
 3. **Always use exact `.cui` types**: `int`, `float`, `string`, `bool`, `color`, `length`.
-4. **Always use exact event names**: `on_tap`, `on_change`, `on_toggle`, `on_submit`.
+4. **Always use exact event names**: `on_tap`, `on_change`, `on_toggle`, `on_submit`, `on_reorder`.
 5. **Layout container orientation**: Use `Column` for vertical, `Row` for horizontal. Do not write `flex-direction`.
 6. **Semicolon requirement**: Every property line inside a widget block must end with `;`.
+7. **Two-way binding**: Always use `<=>` for input binding (e.g. `value <=> search_text;`).

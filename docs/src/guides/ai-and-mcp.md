@@ -42,6 +42,11 @@ The **Model Context Protocol (MCP)** allows AI models to interact directly with 
 ### 3.1 Native MCP Server Configuration
 CraftUI CLI ships with a built-in, native MCP server over `stdio` (`craftui mcp --stdio`).
 
+Install the CraftUI CLI from crates.io:
+```bash
+cargo install craftui-cli craftui-lsp
+```
+
 To connect CraftUI to Claude Desktop, Cursor, or any MCP client, add the following to your MCP configuration (e.g., `claude_desktop_config.json` or `.cursor/mcp.json`):
 
 ```json
@@ -55,7 +60,7 @@ To connect CraftUI to Claude Desktop, Cursor, or any MCP client, add the followi
 }
 ```
 
-Or when running from the source repository:
+Or when running from a cloned source repository:
 
 ```json
 {
@@ -73,11 +78,11 @@ Or when running from the source repository:
 | Tool | Description | Input Parameters |
 | :--- | :--- | :--- |
 | `craftui_validate` | Real-time parser & validator returning exact line/column coordinates and fix hints | `code` (string), `path` (optional) |
-| `craftui_widget_catalog` | Machine-readable schema of all widgets, allowed properties, types, and event callbacks | `widget` (optional filter) |
-| `craftui_scaffold` | Generates 100% valid `.cui` templates (`counter`, `login_form`, `settings_card`, `search_filter`) and Rust controllers | `template`, `name` |
+| `craftui_widget_catalog` | Machine-readable schema of all 38+ widgets, allowed properties, types, and event callbacks | `widget` (optional filter) |
+| `craftui_scaffold` | Generates 100% valid `.cui` templates (`counter`, `login_form`, `master_detail`, `settings_card`, `search_filter`, `todo_list`, `custom_card`, `media_player`, `rich_editor`, `date_time_picker`, `reorderable_list`, `drawer_nav`) and Rust controllers | `template`, `name` |
 | `craftui_render_preview` | Headlessly renders `.cui` to an RGBA PNG snapshot via `vello_cpu` and returns base64 image data | `code`, `width`, `height`, `out_path` |
 | `craftui_doctor` | Inspects toolchain readiness (Rust compiler, wasm32, android NDK, wasm-bindgen) | `path` |
-| `craftui_explain` | Architectural explanations for reactivity, layout, two-way bindings, and animations | `topic` |
+| `craftui_explain` | Architectural explanations for `reactivity`, `layout`, `two_way_binding`, `animations`, `virtual_list`, `theming`, `custom_shaders`, `rich_text`, `media_player`, `system_tray`, `adaptive_chrome`, `i18n`, `plugins`, `multi_window` | `topic` |
 
 ### 3.3 Available MCP Resources & Prompts
 
@@ -86,9 +91,12 @@ Or when running from the source repository:
   - `craftui://docs/llms-full`: Full token-optimized specification for AI context windows.
   - `craftui://templates/counter`: Reactive counter starter component.
   - `craftui://templates/login`: Production login form template.
+  - `craftui://templates/media`: Hardware-accelerated media player screen.
+  - `craftui://templates/plugin`: MethodChannel plugin crate structure.
 - **Prompts**:
   - `craftui_new_screen`: Guided workflow for creating new screens.
   - `craftui_debug_component`: Guided debugging workflow for fixing compilation errors.
+  - `craftui_scaffold_project`: Guided workflow for scaffolding an entire application with `Cargo.toml`, `build.rs`, `craftui.toml`, `ui/main.cui`, and `src/main.rs`.
    ```bash
    craftui check ui/main.cui --json
    ```

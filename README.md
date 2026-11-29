@@ -20,8 +20,7 @@ export component Counter {
 }
 ```
 
-> **Status: early.** Version 0.1.0, not published on crates.io, and the API
-> will change. Read the [status table](#status) and the
+> **Status: early.** Version 0.1.0 on crates.io. Read the [status table](#status) and the
 > [Parity & Roadmap](docs/src/roadmap/parity-and-roadmap.md) before choosing it
 > for a project.
 
@@ -98,26 +97,25 @@ Known gaps:
 ## Start a project
 
 ```bash
+# Install the CraftUI CLI from crates.io:
+cargo install craftui-cli craftui-lsp
+
+# Create a new app:
+craftui new my_app
+cd my_app
+```
+
+Or install from source if developing the framework:
+```bash
 git clone https://github.com/krinry/Craftui
 cd Craftui
-cargo install --path tools/craftui-cli
-
-# Create the app beside the clone, not inside it: a package inside `Craftui`
-# would be caught by that workspace, which does not list it, and Cargo would
-# reject the build.
+cargo install --path tools/craftui-cli --path tools/craftui-lsp
 cd ..
 craftui new my_app
 cd my_app
 ```
 
-Because CraftUI is not on crates.io, open the new project's `Cargo.toml` and
-point the `craftui` dependency at your clone:
-
-```toml
-craftui = { path = "../Craftui/crates/craftui" }
-```
-
-Then:
+Then run development tools:
 
 ```bash
 craftui check ui/main.cui     # validate the interface file

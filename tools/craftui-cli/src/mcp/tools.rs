@@ -51,7 +51,20 @@ pub fn list_tools() -> Vec<Tool> {
                 "properties": {
                     "template": {
                         "type": "string",
-                        "enum": ["counter", "login_form", "master_detail", "settings_card", "search_filter", "todo_list", "custom_card"],
+                        "enum": [
+                            "counter",
+                            "login_form",
+                            "master_detail",
+                            "settings_card",
+                            "search_filter",
+                            "todo_list",
+                            "custom_card",
+                            "media_player",
+                            "rich_editor",
+                            "date_time_picker",
+                            "reorderable_list",
+                            "drawer_nav"
+                        ],
                         "description": "The template recipe to scaffold"
                     },
                     "name": {
@@ -110,13 +123,28 @@ pub fn list_tools() -> Vec<Tool> {
         },
         Tool {
             name: "craftui_explain".to_string(),
-            description: "Get detailed architectural explanations and exact code patterns for CraftUI reactivity, layout, two-way bindings, animations, and signals.".to_string(),
+            description: "Get detailed architectural explanations and exact code patterns for CraftUI reactivity, layout, two-way bindings, animations, shaders, media, system tray, adaptive presets, and signals.".to_string(),
             input_schema: json!({
                 "type": "object",
                 "properties": {
                     "topic": {
                         "type": "string",
-                        "enum": ["reactivity", "layout", "two_way_binding", "animations", "virtual_list", "theming"],
+                        "enum": [
+                            "reactivity",
+                            "layout",
+                            "two_way_binding",
+                            "animations",
+                            "virtual_list",
+                            "theming",
+                            "custom_shaders",
+                            "rich_text",
+                            "media_player",
+                            "system_tray",
+                            "adaptive_chrome",
+                            "i18n",
+                            "plugins",
+                            "multi_window"
+                        ],
                         "description": "The core CraftUI topic to explain"
                     }
                 },
@@ -356,6 +384,237 @@ fn tool_widget_catalog(args: Value) -> CallToolResult {
             "description": "Mobile bottom navigation bar with icons and labels.",
             "props": ["items", "icons", "selected"],
             "events": ["on_change"]
+        }),
+        json!({
+            "name": "Spacer",
+            "category": "Layout",
+            "description": "Flexible expanding empty space node used to push adjacent siblings apart.",
+            "props": ["flex_grow"],
+            "events": []
+        }),
+        json!({
+            "name": "Divider",
+            "category": "Layout",
+            "description": "Hairline horizontal or vertical separator line.",
+            "props": ["direction", "thickness", "color"],
+            "events": []
+        }),
+        json!({
+            "name": "SafeArea",
+            "category": "Layout",
+            "description": "Hardware inset container padding children away from notches, dynamic islands, status bars, and on-screen keyboards.",
+            "props": ["padding", "width", "height"],
+            "events": ["on_tap"]
+        }),
+        json!({
+            "name": "Grid",
+            "category": "Layout",
+            "description": "Multi-column structured grid container.",
+            "props": ["columns", "gap", "align", "justify", "width", "height", "padding"],
+            "events": ["on_tap"]
+        }),
+        json!({
+            "name": "SplitPane",
+            "category": "Layout",
+            "description": "Resizable two-pane container with draggable divider sash.",
+            "props": ["direction", "ratio", "min_first", "min_second", "divider_size"],
+            "events": ["on_change"]
+        }),
+        json!({
+            "name": "Card",
+            "category": "Surfaces",
+            "description": "Adaptive surface card panel container (Elevated, Filled, Outlined) with platform-specific chrome.",
+            "props": ["variant", "background", "border_radius", "padding", "width", "height"],
+            "events": ["on_tap"]
+        }),
+        json!({
+            "name": "ListTile",
+            "category": "Display",
+            "description": "Standard list item row with leading icon/avatar, title, subtitle, and trailing action widget.",
+            "props": ["title", "subtitle", "leading", "trailing", "selected", "padding"],
+            "events": ["on_tap"]
+        }),
+        json!({
+            "name": "Chip",
+            "category": "Control",
+            "description": "Compact interactive pill chip for tags, filter selection, and discrete actions.",
+            "props": ["label", "text", "selected", "icon", "leading_icon", "disabled"],
+            "events": ["on_tap", "on_change"]
+        }),
+        json!({
+            "name": "AppBar",
+            "category": "Navigation",
+            "description": "Top application bar header with title, leading navigation button, actions, and elevation.",
+            "props": ["title", "leading", "leading_icon", "elevation", "background", "height"],
+            "events": ["on_tap"]
+        }),
+        json!({
+            "name": "Drawer",
+            "category": "Navigation",
+            "description": "Slide-out navigation drawer panel with overlay backdrop dismissal.",
+            "props": ["open", "width", "background"],
+            "events": ["on_close"]
+        }),
+        json!({
+            "name": "FloatingActionButton",
+            "category": "Control",
+            "description": "High-emphasis circular or extended floating action button.",
+            "props": ["icon", "label", "text", "disabled", "foreground", "background", "color"],
+            "events": ["on_tap"]
+        }),
+        json!({
+            "name": "Accordion",
+            "category": "Display",
+            "description": "Collapsible disclosure card with expandable children body.",
+            "props": ["title", "label", "text", "expanded", "open"],
+            "events": ["on_change", "on_toggle"]
+        }),
+        json!({
+            "name": "DataTable",
+            "category": "Display",
+            "description": "Multi-column tabular data grid with column headers, striped alternating rows, and row selection.",
+            "props": ["columns", "rows", "items", "selected", "striped", "row_height"],
+            "events": ["on_select", "on_sort", "on_change"]
+        }),
+        json!({
+            "name": "Modal",
+            "category": "Feedback",
+            "description": "Focus-trapping center dialog overlay with scrim backdrop.",
+            "props": ["open", "visible"],
+            "events": ["on_close"]
+        }),
+        json!({
+            "name": "BottomSheet",
+            "category": "Feedback",
+            "description": "Mobile-style bottom modal sheet with swipe dismissal gesture.",
+            "props": ["open", "visible"],
+            "events": ["on_close"]
+        }),
+        json!({
+            "name": "Icon",
+            "category": "Display",
+            "description": "Vector SVG icon or built-in system glyph renderer.",
+            "props": ["svg", "size", "color"],
+            "events": ["on_tap"]
+        }),
+        json!({
+            "name": "Image",
+            "category": "Display",
+            "description": "Raster image viewport supporting zero-copy GPU textures, asset files, and fit modes.",
+            "props": ["source", "texture", "fit", "border_radius", "opacity", "width", "height"],
+            "events": ["on_tap"]
+        }),
+        json!({
+            "name": "Canvas",
+            "category": "Display",
+            "description": "Direct 2D vector drawing canvas powered by Vello/tiny-skia with pointer dispatch.",
+            "props": ["width", "height"],
+            "events": ["on_paint", "on_pointer"]
+        }),
+        json!({
+            "name": "RadioGroup",
+            "category": "Control",
+            "description": "Mutually exclusive single-choice option group.",
+            "props": ["options", "items", "selected", "direction"],
+            "events": ["on_change", "on_select"]
+        }),
+        json!({
+            "name": "PopupMenu",
+            "category": "Navigation",
+            "description": "Anchored context dropdown action menu dismissed on blur or outside tap.",
+            "props": ["open", "items", "options"],
+            "events": ["on_select", "on_change", "on_close"]
+        }),
+        json!({
+            "name": "Tooltip",
+            "category": "Display",
+            "description": "Floating context callout shown when hovering or focusing an element.",
+            "props": ["text", "label", "content"],
+            "events": []
+        }),
+        json!({
+            "name": "DatePicker",
+            "category": "Control",
+            "description": "Interactive calendar date picker binding ISO YYYY-MM-DD string signals.",
+            "props": ["value"],
+            "events": ["on_change"]
+        }),
+        json!({
+            "name": "TimePicker",
+            "category": "Control",
+            "description": "Interactive clock time picker binding HH:MM string signals with 12h/24h toggle.",
+            "props": ["value", "use_24h"],
+            "events": ["on_change"]
+        }),
+        json!({
+            "name": "TreeView",
+            "category": "Display",
+            "description": "Hierarchical collapsible tree list driven by slash-delimited item paths.",
+            "props": ["items", "options", "selected", "row_height"],
+            "events": ["on_select", "on_change"]
+        }),
+        json!({
+            "name": "ReorderableList",
+            "category": "Control",
+            "description": "Drag-to-reorder list bound to reactive item array signals.",
+            "props": ["items", "options", "selected", "row_height"],
+            "events": ["on_reorder", "on_select", "on_change"]
+        }),
+        json!({
+            "name": "MenuBar",
+            "category": "Navigation",
+            "description": "Desktop application top menu bar supporting multi-level dropdowns.",
+            "props": ["menus", "items"],
+            "events": ["on_select", "on_change"]
+        }),
+        json!({
+            "name": "Draggable",
+            "category": "Control",
+            "description": "Drag source container carrying typed string payloads for DropTarget.",
+            "props": ["payload", "value"],
+            "events": []
+        }),
+        json!({
+            "name": "DropTarget",
+            "category": "Control",
+            "description": "Drop zone accepting payloads matching prefix filters from Draggable containers.",
+            "props": ["accept_prefix", "accept"],
+            "events": ["on_drop"]
+        }),
+        json!({
+            "name": "MediaPlayer",
+            "category": "Media",
+            "description": "Hardware-accelerated audio/video media player with transport controls and native platform decoding.",
+            "props": ["source", "src", "autoplay", "show_controls", "controls", "duration"],
+            "events": ["on_toggle_play", "on_change"]
+        }),
+        json!({
+            "name": "RichTextEditor",
+            "category": "Control",
+            "description": "Interactive formatted rich-text editor with bold/italic/underline toolbar, styled spans, undo/redo, and IME support.",
+            "props": ["text", "value", "placeholder", "font_size", "color"],
+            "events": ["on_change"]
+        }),
+        json!({
+            "name": "CustomShader",
+            "category": "Display",
+            "description": "Custom hardware WGSL fragment shader surface rendering user-registered GPU pipeline shaders.",
+            "props": ["shader_id", "width", "height"],
+            "events": ["on_tap"]
+        }),
+        json!({
+            "name": "PlatformView",
+            "category": "Interop",
+            "description": "Native OS view embedding surface (Android SurfaceView, iOS UIView, desktop HWND).",
+            "props": ["view_id", "width", "height"],
+            "events": []
+        }),
+        json!({
+            "name": "HtmlView",
+            "category": "Interop",
+            "description": "Embedded webview surface with two-way IPC message passing.",
+            "props": ["src", "html", "url", "width", "height"],
+            "events": []
         }),
     ];
 
@@ -828,9 +1087,238 @@ fn tool_scaffold(args: Value) -> CallToolResult {
     }}
 }}"#
         ),
+        "media_player" => format!(
+            r#"export component {name} {{
+    in-out property <string> media_url: "https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/BigBuckBunny.mp4";
+    in-out property <bool> is_playing: false;
+    callback on_play_pause();
+
+    Container {{
+        width: 100%;
+        height: 100%;
+        background: #0f172a;
+        padding: 24px;
+
+        Column {{
+            gap: 16px;
+            align: Center;
+
+            Text {{
+                text: "{name} Media View";
+                font_size: 24px;
+                font_weight: "bold";
+                color: #ffffff;
+            }}
+
+            MediaPlayer {{
+                width: 100%;
+                height: 320px;
+                source: media_url;
+                autoplay: false;
+                show_controls: true;
+                on_toggle_play => {{
+                    is_playing = !is_playing;
+                    on_play_pause();
+                }}
+            }}
+        }}
+    }}
+}}"#
+        ),
+        "rich_editor" => format!(
+            r#"export component {name} {{
+    in-out property <string> document_title: "Untitled Document";
+    in-out property <string> document_body: "";
+    callback on_save_document(string, string);
+
+    Container {{
+        width: 100%;
+        height: 100%;
+        background: #090d16;
+        padding: 24px;
+
+        Column {{
+            gap: 16px;
+            align: Stretch;
+
+            TextInput {{
+                placeholder: "Document Title...";
+                value <=> document_title;
+                font_size: 20px;
+                background: #1e293b;
+                color: #ffffff;
+                padding: 10px;
+                border_radius: 6px;
+            }}
+
+            RichTextEditor {{
+                placeholder: "Start typing rich formatted notes...";
+                value <=> document_body;
+                font_size: 15px;
+                color: #e2e8f0;
+                flex_grow: 1.0;
+            }}
+
+            Button {{
+                text: "Save Document";
+                background: #2563eb;
+                foreground: #ffffff;
+                padding: 12px;
+                border_radius: 6px;
+                on_tap => {{
+                    on_save_document(document_title, document_body);
+                }}
+            }}
+        }}
+    }}
+}}"#
+        ),
+        "date_time_picker" => format!(
+            r#"export component {name} {{
+    in-out property <string> selected_date: "2026-11-29";
+    in-out property <string> selected_time: "10:30";
+    callback on_confirm_schedule(string, string);
+
+    Container {{
+        width: 100%;
+        background: #0f172a;
+        padding: 24px;
+        border_radius: 8px;
+
+        Column {{
+            gap: 16px;
+            align: Stretch;
+
+            Text {{
+                text: "Select Date & Time";
+                font_size: 22px;
+                font_weight: "bold";
+                color: #ffffff;
+            }}
+
+            DatePicker {{
+                value <=> selected_date;
+            }}
+
+            TimePicker {{
+                value <=> selected_time;
+                use_24h: true;
+            }}
+
+            Button {{
+                text: "Confirm Appointment";
+                background: #0284c7;
+                foreground: #ffffff;
+                padding: 12px;
+                border_radius: 6px;
+                on_tap => {{
+                    on_confirm_schedule(selected_date, selected_time);
+                }}
+            }}
+        }}
+    }}
+}}"#
+        ),
+        "reorderable_list" => format!(
+            r#"export component {name} {{
+    in-out property <[string]> task_list: ["Planning", "Design", "Implementation", "Testing"];
+    in-out property <int> selected_task: 0;
+    callback on_order_changed();
+
+    Container {{
+        width: 100%;
+        background: #0f172a;
+        padding: 24px;
+        border_radius: 8px;
+
+        Column {{
+            gap: 16px;
+            align: Stretch;
+
+            Text {{
+                text: "Reorderable Tasks";
+                font_size: 22px;
+                font_weight: "bold";
+                color: #ffffff;
+            }}
+
+            ReorderableList {{
+                items <=> task_list;
+                selected <=> selected_task;
+                row_height: 48;
+                on_reorder => {{
+                    on_order_changed();
+                }}
+            }}
+        }}
+    }}
+}}"#
+        ),
+        "drawer_nav" => format!(
+            r#"export component {name} {{
+    in-out property <bool> is_drawer_open: false;
+    in-out property <int> current_screen: 0;
+    callback on_change_screen(int);
+
+    Container {{
+        width: 100%;
+        height: 100%;
+        background: #0f172a;
+
+        Column {{
+            width: 100%;
+            height: 100%;
+
+            AppBar {{
+                title: "{name}";
+                elevation: 4;
+                on_tap => {{
+                    is_drawer_open = !is_drawer_open;
+                }}
+            }}
+
+            Drawer {{
+                open <=> is_drawer_open;
+                width: 280;
+
+                Column {{
+                    padding: 16px;
+                    gap: 12px;
+
+                    ListTile {{
+                        title: "Overview";
+                        on_tap => {{
+                            current_screen = 0;
+                            is_drawer_open = false;
+                            on_change_screen(0);
+                        }}
+                    }}
+
+                    ListTile {{
+                        title: "Settings";
+                        on_tap => {{
+                            current_screen = 1;
+                            is_drawer_open = false;
+                            on_change_screen(1);
+                        }}
+                    }}
+                }}
+            }}
+
+            BottomNavBar {{
+                items: ["Overview", "Settings"];
+                selected <=> current_screen;
+                on_change => {{
+                    on_change_screen(current_screen);
+                }}
+            }}
+        }}
+    }}
+}}"#
+        ),
         _ => {
             return CallToolResult::err(format!(
-                "Unsupported template '{template}'. Available templates: counter, login_form, master_detail, settings_card, search_filter, todo_list, custom_card"
+                "Unsupported template '{template}'. Available templates: counter, login_form, master_detail, settings_card, search_filter, todo_list, custom_card, media_player, rich_editor, date_time_picker, reorderable_list, drawer_nav"
             ));
         }
     };
@@ -1067,9 +1555,71 @@ In CraftUI .cui files:
 - In Rust:
   `tree.set_theme(Theme::dark());` or `tree.set_theme(Theme::light());`"#
         }
+        "custom_shaders" => {
+            r#"# CraftUI Custom WGSL Shaders
+- Register custom WGSL fragment shaders with `ShaderRegistry::global()`:
+  ```rust
+  let mut reg = ShaderRegistry::global().write().unwrap();
+  let shader_id = reg.register("fluid_bg", wgsl_source, uniform_size);
+  ```
+- Paint in scene with `PaintCommand::CustomShader { shader_id, bounds, uniforms }`.
+- In DSL: `CustomShader { shader_id: 1; width: 100%; height: 300px; }`.
+- Execution: Direct WGSL GPU pipeline compilation on `GpuSdfBackend`, with graceful CPU rasterization fallback."#
+        }
+        "rich_text" => {
+            r#"# CraftUI Rich Text Editor
+- Widget: `RichTextEditor` in .cui DSL or `WidgetKind::RichTextEditor`.
+- Controller: `RichEditorController` manages selection, styled spans, and B/I/U toggles.
+- Features: Styled span undo/redo history stacks, formatted clipboard serialization, IME preedit integration, mouse wheel scroll clamping.
+- DSL Syntax:
+  `RichTextEditor { value <=> doc_body; placeholder: "Type styled text..."; }`"#
+        }
+        "media_player" => {
+            r#"# CraftUI Media Player & Platform Backends
+- Widget: `MediaPlayer` in .cui DSL or `WidgetKind::MediaPlayer`.
+- Controller: `MediaController` exposes play, pause, seek, volume, and playback state signals.
+- Hardware backends:
+  - Android: `android.media.MediaPlayer` via JNI surface texture.
+  - iOS: `AVPlayer` / `AVPlayerLayer` Metal texture streaming.
+  - Desktop: Native platform decode with hardware acceleration.
+- DSL Syntax:
+  `MediaPlayer { source: "video.mp4"; autoplay: false; show_controls: true; }`"#
+        }
+        "system_tray" => {
+            r#"# CraftUI Desktop System Tray & Global Shortcuts
+- Abstractions: `SystemTrayBackend`, `TrayMenuItem`, `GlobalShortcut` in `craftui-core`.
+- Implementation: `DesktopSystemTrayBackend` manages native notification area icons, menu items, and global key chords.
+- Features: Left-click and right-click menu popups, non-repeating key chord dispatch, and background minimize-to-tray workflows."#
+        }
+        "adaptive_chrome" => {
+            r#"# CraftUI Adaptive Design Presets
+- Supported presets: `DesignSystem::Material3`, `DesignSystem::Cupertino`, `DesignSystem::WinUi`.
+- Adaptive widgets: `Button`, `Tabs`, `SegmentedControl`, `BottomNavBar`, `Card`.
+- Behavior: Automatically selects native corner radii, elevation shadows, indicator pill animations, and typography styles matching the host platform or chosen theme design preset."#
+        }
+        "i18n" => {
+            r#"# CraftUI Internationalization (i18n) & RTL Layout
+- Translation: `LocalizationCatalog` loads JSON bundles with `{param}` token replacement.
+- RTL Mirroring: Set locale or direction on `WidgetTree`:
+  `tree.set_locale("ar-EG");` or `tree.set_direction(TextDirection::Rtl);`
+- Automatic mirroring: Flexbox main/cross axes, padding/margin offsets, and chevron icons reflect directionality seamlessly."#
+        }
+        "plugins" => {
+            r#"# CraftUI MethodChannel Plugin System
+- Scaffolding: `craftui new <name> --template plugin` (or `--plugin`).
+- Rust trait: Implement `CraftPlugin` with channel name and `handle(&self, call: &MethodCall) -> Result<Value>`.
+- Mobile bridging: Kotlin `PluginHandler` on Android and Swift `PluginHandler` on iOS handle native hardware calls.
+- Built-in channels: `camera`, `biometrics`, `notifications`, `url_launcher`, `media`."#
+        }
+        "multi_window" => {
+            r#"# CraftUI Multi-Window Architecture
+- `WindowLauncher` enables creating secondary independent windows from Rust.
+- Each window retains its own `WidgetTree`, event loop, and render surface while sharing the reactive state `Scope` and signals across windows.
+- APIs: Window close, title updates, position, size, and focus management."#
+        }
         _ => {
             return CallToolResult::err(format!(
-                "Topic '{topic}' not found. Available topics: reactivity, layout, animations, two_way_binding, virtual_list, theming."
+                "Topic '{topic}' not found. Available topics: reactivity, layout, animations, two_way_binding, virtual_list, theming, custom_shaders, rich_text, media_player, system_tray, adaptive_chrome, i18n, plugins, multi_window."
             ));
         }
     };
