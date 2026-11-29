@@ -2,93 +2,12 @@ use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
-use craftui_core::{CraftError, KeyCode, KeyEvent, Modifiers, Result};
+use craftui_core::{CraftError, KeyEvent, Result};
+pub use craftui_core::{GlobalShortcut, SystemTrayBackend, TrayMenuItem};
 use winit::event_loop::EventLoopProxy;
 use winit::window::WindowId;
 
 use crate::events::DesktopUserEvent;
-
-/// Menu item displayed in a desktop OS system tray context menu.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct TrayMenuItem {
-    pub id: String,
-    pub label: String,
-    pub enabled: bool,
-    pub checked: bool,
-    pub is_separator: bool,
-}
-
-impl TrayMenuItem {
-    pub fn new(id: impl Into<String>, label: impl Into<String>) -> Self {
-        Self {
-            id: id.into(),
-            label: label.into(),
-            enabled: true,
-            checked: false,
-            is_separator: false,
-        }
-    }
-
-    pub fn separator() -> Self {
-        Self {
-            id: String::new(),
-            label: String::new(),
-            enabled: false,
-            checked: false,
-            is_separator: true,
-        }
-    }
-
-    pub fn with_enabled(mut self, enabled: bool) -> Self {
-        self.enabled = enabled;
-        self
-    }
-
-    pub fn with_checked(mut self, checked: bool) -> Self {
-        self.checked = checked;
-        self
-    }
-}
-
-/// Global keyboard shortcut binding for desktop applications.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct GlobalShortcut {
-    pub id: String,
-    pub modifiers: Modifiers,
-    pub key: KeyCode,
-    pub label: String,
-}
-
-impl GlobalShortcut {
-    pub fn new(
-        id: impl Into<String>,
-        modifiers: Modifiers,
-        key: KeyCode,
-        label: impl Into<String>,
-    ) -> Self {
-        Self {
-            id: id.into(),
-            modifiers,
-            key,
-            label: label.into(),
-        }
-    }
-
-    /// Returns true if a key press matches this shortcut's modifiers and key (including repeats).
-    pub fn matches_chord(&self, ev: &KeyEvent) -> bool {
-        ev.pressed
-            && ev.code == self.key
-            && ev.modifiers.ctrl == self.modifiers.ctrl
-            && ev.modifiers.alt == self.modifiers.alt
-            && ev.modifiers.shift == self.modifiers.shift
-            && ev.modifiers.super_key == self.modifiers.super_key
-    }
-
-    /// Returns true if a non-repeat key press matches this shortcut's modifiers and key.
-    pub fn matches(&self, ev: &KeyEvent) -> bool {
-        !ev.repeat && self.matches_chord(ev)
-    }
-}
 
 type TrayActionCb = Rc<RefCell<Box<dyn FnMut()>>>;
 

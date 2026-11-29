@@ -1,4 +1,5 @@
 use crate::UiDispatcher;
+use crate::events::{KeyCode, KeyEvent, Modifiers};
 use serde::{Deserialize, Serialize};
 use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
@@ -1448,6 +1449,253 @@ impl MediaPlaybackBackend for MockMediaPlaybackBackend {
     }
 }
 
+/// Menu item displayed in a desktop OS system tray context menu.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TrayMenuItem {
+    pub id: String,
+    pub label: String,
+    pub enabled: bool,
+    pub checked: bool,
+    pub is_separator: bool,
+}
+
+impl TrayMenuItem {
+    pub fn new(id: impl Into<String>, label: impl Into<String>) -> Self {
+        Self {
+            id: id.into(),
+            label: label.into(),
+            enabled: true,
+            checked: false,
+            is_separator: false,
+        }
+    }
+
+    pub fn separator() -> Self {
+        Self {
+            id: String::new(),
+            label: String::new(),
+            enabled: false,
+            checked: false,
+            is_separator: true,
+        }
+    }
+
+    pub fn with_enabled(mut self, enabled: bool) -> Self {
+        self.enabled = enabled;
+        self
+    }
+
+    pub fn with_checked(mut self, checked: bool) -> Self {
+        self.checked = checked;
+        self
+    }
+}
+
+/// Global keyboard shortcut binding for desktop applications.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GlobalShortcut {
+    pub id: String,
+    pub modifiers: Modifiers,
+    pub key: KeyCode,
+    pub label: String,
+}
+
+impl GlobalShortcut {
+    pub fn new(
+        id: impl Into<String>,
+        modifiers: Modifiers,
+        key: KeyCode,
+        label: impl Into<String>,
+    ) -> Self {
+        Self {
+            id: id.into(),
+            modifiers,
+            key,
+            label: label.into(),
+        }
+    }
+
+    /// Returns true if a key press matches this shortcut's modifiers and key (including repeats).
+    pub fn matches_chord(&self, ev: &KeyEvent) -> bool {
+        ev.pressed
+            && ev.code == self.key
+            && ev.modifiers.ctrl == self.modifiers.ctrl
+            && ev.modifiers.alt == self.modifiers.alt
+            && ev.modifiers.shift == self.modifiers.shift
+            && ev.modifiers.super_key == self.modifiers.super_key
+    }
+
+    /// Returns true if a non-repeat key press matches this shortcut's modifiers and key.
+    pub fn matches(&self, ev: &KeyEvent) -> bool {
+        !ev.repeat && self.matches_chord(ev)
+    }
+}
+
+/// Abstract system tray and global shortcut backend.
+pub trait SystemTrayBackend: Send + Sync {
+    fn set_tooltip(&self, tooltip: &str);
+    fn tooltip(&self) -> String;
+    fn set_visible(&self, visible: bool);
+    fn is_visible(&self) -> bool;
+    fn set_menu(&self, items: Vec<TrayMenuItem>);
+    fn menu(&self) -> Vec<TrayMenuItem>;
+    fn trigger_menu_item(&self, item_id: &str) -> bool;
+    fn register_shortcut(&self, shortcut: GlobalShortcut, cb: Arc<dyn Fn() + Send + Sync>);
+    fn unregister_shortcut(&self, id: &str) -> bool;
+    fn shortcuts(&self) -> Vec<GlobalShortcut>;
+    fn dispatch_key_event(&self, ev: &KeyEvent) -> bool;
+}
+
+impl<T: SystemTrayBackend + ?Sized> SystemTrayBackend for Arc<T> {
+    fn set_tooltip(&self, tooltip: &str) {
+        (**self).set_tooltip(tooltip);
+    }
+    fn tooltip(&self) -> String {
+        (**self).tooltip()
+    }
+    fn set_visible(&self, visible: bool) {
+        (**self).set_visible(visible);
+    }
+    fn is_visible(&self) -> bool {
+        (**self).is_visible()
+    }
+    fn set_menu(&self, items: Vec<TrayMenuItem>) {
+        (**self).set_menu(items);
+    }
+    fn menu(&self) -> Vec<TrayMenuItem> {
+        (**self).menu()
+    }
+    fn trigger_menu_item(&self, item_id: &str) -> bool {
+        (**self).trigger_menu_item(item_id)
+    }
+    fn register_shortcut(&self, shortcut: GlobalShortcut, cb: Arc<dyn Fn() + Send + Sync>) {
+        (**self).register_shortcut(shortcut, cb);
+    }
+    fn unregister_shortcut(&self, id: &str) -> bool {
+        (**self).unregister_shortcut(id)
+    }
+    fn shortcuts(&self) -> Vec<GlobalShortcut> {
+        (**self).shortcuts()
+    }
+    fn dispatch_key_event(&self, ev: &KeyEvent) -> bool {
+        (**self).dispatch_key_event(ev)
+    }
+}
+
+#[derive(Default)]
+struct MockTrayState {
+    tooltip: String,
+    visible: bool,
+    menu: Vec<TrayMenuItem>,
+    menu_callbacks: HashMap<String, Arc<dyn Fn() + Send + Sync>>,
+    shortcuts: Vec<(GlobalShortcut, Arc<dyn Fn() + Send + Sync>)>,
+}
+
+#[derive(Clone, Default)]
+pub struct MockSystemTrayBackend {
+    state: Arc<Mutex<MockTrayState>>,
+}
+
+impl MockSystemTrayBackend {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    pub fn on_menu_select(
+        &self,
+        item_id: impl Into<String>,
+        cb: impl Fn() + Send + Sync + 'static,
+    ) {
+        if let Ok(mut st) = self.state.lock() {
+            st.menu_callbacks.insert(item_id.into(), Arc::new(cb));
+        }
+    }
+}
+
+impl SystemTrayBackend for MockSystemTrayBackend {
+    fn set_tooltip(&self, tooltip: &str) {
+        if let Ok(mut st) = self.state.lock() {
+            st.tooltip = tooltip.to_string();
+        }
+    }
+    fn tooltip(&self) -> String {
+        self.state
+            .lock()
+            .map(|st| st.tooltip.clone())
+            .unwrap_or_default()
+    }
+    fn set_visible(&self, visible: bool) {
+        if let Ok(mut st) = self.state.lock() {
+            st.visible = visible;
+        }
+    }
+    fn is_visible(&self) -> bool {
+        self.state.lock().map(|st| st.visible).unwrap_or(false)
+    }
+    fn set_menu(&self, items: Vec<TrayMenuItem>) {
+        if let Ok(mut st) = self.state.lock() {
+            st.menu = items;
+        }
+    }
+    fn menu(&self) -> Vec<TrayMenuItem> {
+        self.state
+            .lock()
+            .map(|st| st.menu.clone())
+            .unwrap_or_default()
+    }
+    fn trigger_menu_item(&self, item_id: &str) -> bool {
+        let cb = self.state.lock().ok().and_then(|st| {
+            let item = st.menu.iter().find(|m| m.id == item_id)?;
+            if !item.enabled || item.is_separator {
+                return None;
+            }
+            st.menu_callbacks.get(item_id).cloned()
+        });
+        if let Some(f) = cb {
+            f();
+            true
+        } else {
+            false
+        }
+    }
+    fn register_shortcut(&self, shortcut: GlobalShortcut, cb: Arc<dyn Fn() + Send + Sync>) {
+        if let Ok(mut st) = self.state.lock() {
+            st.shortcuts.retain(|(s, _)| s.id != shortcut.id);
+            st.shortcuts.push((shortcut, cb));
+        }
+    }
+    fn unregister_shortcut(&self, id: &str) -> bool {
+        if let Ok(mut st) = self.state.lock() {
+            let before = st.shortcuts.len();
+            st.shortcuts.retain(|(s, _)| s.id != id);
+            st.shortcuts.len() != before
+        } else {
+            false
+        }
+    }
+    fn shortcuts(&self) -> Vec<GlobalShortcut> {
+        self.state
+            .lock()
+            .map(|st| st.shortcuts.iter().map(|(s, _)| s.clone()).collect())
+            .unwrap_or_default()
+    }
+    fn dispatch_key_event(&self, ev: &KeyEvent) -> bool {
+        let cb = self.state.lock().ok().and_then(|st| {
+            st.shortcuts
+                .iter()
+                .find(|(s, _)| s.matches_chord(ev))
+                .map(|(_, cb)| cb.clone())
+        });
+        let Some(cb) = cb else {
+            return false;
+        };
+        if !ev.repeat {
+            cb();
+        }
+        true
+    }
+}
+
 /// Bundle of OS/platform service backends shared via reactive context or `WidgetTree`.
 #[derive(Clone)]
 pub struct PlatformServices {
@@ -1459,6 +1707,7 @@ pub struct PlatformServices {
     secure_storage: Arc<dyn SecureStorageBackend>,
     device_capabilities: Arc<dyn DeviceCapabilitiesBackend>,
     media_playback: Arc<dyn MediaPlaybackBackend>,
+    system_tray: Arc<dyn SystemTrayBackend>,
     plugins: crate::PluginRegistry,
 }
 
@@ -1485,6 +1734,7 @@ impl PlatformServices {
             secure_storage: Arc::new(MemorySecureStorage::default()),
             device_capabilities: Arc::new(MockDeviceCapabilities::default()),
             media_playback: Arc::new(MockMediaPlaybackBackend::new()),
+            system_tray: Arc::new(MockSystemTrayBackend::new()),
             plugins: crate::PluginRegistry::new(),
         }
     }
@@ -1502,6 +1752,7 @@ impl PlatformServices {
             secure_storage: Arc::new(MemorySecureStorage::default()),
             device_capabilities: Arc::new(MockDeviceCapabilities::default()),
             media_playback: Arc::new(MockMediaPlaybackBackend::new()),
+            system_tray: Arc::new(MockSystemTrayBackend::new()),
             plugins: crate::PluginRegistry::new(),
         }
     }
@@ -1557,6 +1808,15 @@ impl PlatformServices {
 
     pub fn media_playback(&self) -> Arc<dyn MediaPlaybackBackend> {
         self.media_playback.clone()
+    }
+
+    pub fn with_system_tray(mut self, system_tray: impl SystemTrayBackend + 'static) -> Self {
+        self.system_tray = Arc::new(system_tray);
+        self
+    }
+
+    pub fn system_tray(&self) -> Arc<dyn SystemTrayBackend> {
+        self.system_tray.clone()
     }
 
     pub fn with_plugins(mut self, plugins: crate::PluginRegistry) -> Self {
@@ -2412,5 +2672,69 @@ mod tests {
             AppLifecycleEvent::MemoryWarning
         );
         assert_ne!(AppLifecycleEvent::Detached, AppLifecycleEvent::Resumed);
+    }
+
+    #[test]
+    fn system_tray_and_global_shortcuts_work_in_platform_services() {
+        let tray = Arc::new(MockSystemTrayBackend::new());
+        tray.set_tooltip("CraftUI Desktop App");
+        tray.set_visible(true);
+        assert_eq!(tray.tooltip(), "CraftUI Desktop App");
+        assert!(tray.is_visible());
+
+        tray.set_menu(vec![
+            TrayMenuItem::new("toggle", "Toggle Window"),
+            TrayMenuItem::separator(),
+            TrayMenuItem::new("disabled_opt", "Disabled").with_enabled(false),
+        ]);
+        assert_eq!(tray.menu().len(), 3);
+
+        let hit_count = Arc::new(AtomicUsize::new(0));
+        let hc = hit_count.clone();
+        tray.on_menu_select("toggle", move || {
+            hc.fetch_add(1, Ordering::Relaxed);
+        });
+
+        assert!(tray.trigger_menu_item("toggle"));
+        assert_eq!(hit_count.load(Ordering::Relaxed), 1);
+        assert!(!tray.trigger_menu_item("disabled_opt"));
+        assert!(!tray.trigger_menu_item("non_existent"));
+
+        let shortcut_hit = Arc::new(AtomicUsize::new(0));
+        let sh_c = shortcut_hit.clone();
+        let mods = Modifiers {
+            ctrl: true,
+            shift: true,
+            ..Default::default()
+        };
+        tray.register_shortcut(
+            GlobalShortcut::new("summon_win", mods, KeyCode::Space, "Ctrl+Shift+Space"),
+            Arc::new(move || {
+                sh_c.fetch_add(1, Ordering::Relaxed);
+            }),
+        );
+        assert_eq!(tray.shortcuts().len(), 1);
+
+        let key_ev = KeyEvent {
+            code: KeyCode::Space,
+            modifiers: mods,
+            pressed: true,
+            repeat: false,
+            text: None,
+        };
+        assert!(tray.dispatch_key_event(&key_ev));
+        assert_eq!(shortcut_hit.load(Ordering::Relaxed), 1);
+
+        // repeats are consumed without re-invocation
+        let repeat_ev = KeyEvent {
+            repeat: true,
+            ..key_ev.clone()
+        };
+        assert!(tray.dispatch_key_event(&repeat_ev));
+        assert_eq!(shortcut_hit.load(Ordering::Relaxed), 1);
+
+        // Services wiring
+        let services = PlatformServices::in_memory().with_system_tray(tray.clone());
+        assert_eq!(services.system_tray().tooltip(), "CraftUI Desktop App");
     }
 }

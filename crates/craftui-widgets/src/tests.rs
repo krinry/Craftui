@@ -3365,3 +3365,60 @@ fn media_player_lifecycle_registers_and_dispatches_to_platform_backend() {
         "closing player must release backend resources"
     );
 }
+
+#[test]
+fn adaptive_widget_chrome_varies_radii_and_styling_across_presets() {
+    reset_runtime();
+    let cx = Scope::root();
+    let mut tree = WidgetTree::new(cx);
+
+    let btn = tree.button(cx, "Adaptive", || {});
+    tree.set_layout(
+        btn,
+        LayoutStyle::default().with_size(Length::Px(100.0), Length::Px(40.0)),
+    );
+    let card = tree.card(cx, crate::widgets::CardVariant::Elevated);
+    tree.set_layout(
+        card,
+        LayoutStyle::default().with_size(Length::Px(200.0), Length::Px(100.0)),
+    );
+    let col = tree.column(cx);
+    tree.set_layout(
+        col,
+        LayoutStyle::default().with_size(Length::Px(400.0), Length::Px(400.0)),
+    );
+    tree.append_child(col, btn);
+    tree.append_child(col, card);
+    tree.set_root(col);
+    tree.layout(WindowMetrics {
+        logical_size: Size::new(400.0, 400.0),
+        ..Default::default()
+    });
+
+    let get_button_radius =
+        |preset: craftui_core::DesignSystem, tree: &mut WidgetTree| -> craftui_core::CornerRadii {
+            tree.set_design_preset(preset, ThemeMode::Light);
+            let mut scene = PaintScene::new();
+            tree.paint(&mut scene);
+            scene
+                .commands
+                .iter()
+                .find_map(|c| match c {
+                    craftui_render::PaintCommand::FillRect { rect, radius, .. }
+                        if (rect.width - 100.0).abs() < 1.0 && (rect.height - 40.0).abs() < 1.0 =>
+                    {
+                        Some(*radius)
+                    }
+                    _ => None,
+                })
+                .expect("button fill missing")
+        };
+
+    let m3_rad = get_button_radius(craftui_core::DesignSystem::Material3, &mut tree);
+    let cup_rad = get_button_radius(craftui_core::DesignSystem::Cupertino, &mut tree);
+    let win_rad = get_button_radius(craftui_core::DesignSystem::WinUi, &mut tree);
+
+    assert_eq!(m3_rad, craftui_core::CornerRadii::all(20.0));
+    assert_eq!(cup_rad, craftui_core::CornerRadii::all(8.0));
+    assert_eq!(win_rad, craftui_core::CornerRadii::all(4.0));
+}

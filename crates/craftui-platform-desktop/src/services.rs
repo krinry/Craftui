@@ -1,7 +1,8 @@
 use craftui_core::{
-    BatteryState, ClipboardBackend, DeviceCapabilitiesBackend, DeviceInfo, MediaPlaybackBackend,
-    MediaPlaybackState, MemorySecureStorage, NetworkStatus, PlatformServices, PlatformViewId,
-    SecureStorageBackend, ShareBackend, SharePayload,
+    BatteryState, ClipboardBackend, DeviceCapabilitiesBackend, DeviceInfo, GlobalShortcut,
+    KeyEvent, MediaPlaybackBackend, MediaPlaybackState, MemorySecureStorage, NetworkStatus,
+    PlatformServices, PlatformViewId, SecureStorageBackend, ShareBackend, SharePayload,
+    SystemTrayBackend, TrayMenuItem,
 };
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -335,6 +336,121 @@ impl MediaPlaybackBackend for DesktopMediaPlaybackBackend {
     }
 }
 
+/// Desktop system tray & global shortcuts backend.
+#[derive(Clone, Default)]
+pub struct DesktopSystemTrayBackend {
+    inner: Arc<Mutex<DesktopTrayState>>,
+}
+
+#[derive(Default)]
+struct DesktopTrayState {
+    tooltip: String,
+    visible: bool,
+    menu: Vec<TrayMenuItem>,
+    menu_callbacks: HashMap<String, Arc<dyn Fn() + Send + Sync>>,
+    shortcuts: Vec<(GlobalShortcut, Arc<dyn Fn() + Send + Sync>)>,
+}
+
+impl DesktopSystemTrayBackend {
+    pub fn new() -> Self {
+        Self::default()
+    }
+}
+
+impl SystemTrayBackend for DesktopSystemTrayBackend {
+    fn set_tooltip(&self, tooltip: &str) {
+        if let Ok(mut st) = self.inner.lock() {
+            st.tooltip = tooltip.to_string();
+        }
+    }
+
+    fn tooltip(&self) -> String {
+        self.inner
+            .lock()
+            .map(|st| st.tooltip.clone())
+            .unwrap_or_default()
+    }
+
+    fn set_visible(&self, visible: bool) {
+        if let Ok(mut st) = self.inner.lock() {
+            st.visible = visible;
+        }
+    }
+
+    fn is_visible(&self) -> bool {
+        self.inner.lock().map(|st| st.visible).unwrap_or(false)
+    }
+
+    fn set_menu(&self, items: Vec<TrayMenuItem>) {
+        if let Ok(mut st) = self.inner.lock() {
+            st.menu = items;
+        }
+    }
+
+    fn menu(&self) -> Vec<TrayMenuItem> {
+        self.inner
+            .lock()
+            .map(|st| st.menu.clone())
+            .unwrap_or_default()
+    }
+
+    fn trigger_menu_item(&self, item_id: &str) -> bool {
+        let cb = self.inner.lock().ok().and_then(|st| {
+            let item = st.menu.iter().find(|m| m.id == item_id)?;
+            if !item.enabled || item.is_separator {
+                return None;
+            }
+            st.menu_callbacks.get(item_id).cloned()
+        });
+        if let Some(f) = cb {
+            f();
+            true
+        } else {
+            false
+        }
+    }
+
+    fn register_shortcut(&self, shortcut: GlobalShortcut, cb: Arc<dyn Fn() + Send + Sync>) {
+        if let Ok(mut st) = self.inner.lock() {
+            st.shortcuts.retain(|(s, _)| s.id != shortcut.id);
+            st.shortcuts.push((shortcut, cb));
+        }
+    }
+
+    fn unregister_shortcut(&self, id: &str) -> bool {
+        if let Ok(mut st) = self.inner.lock() {
+            let before = st.shortcuts.len();
+            st.shortcuts.retain(|(s, _)| s.id != id);
+            st.shortcuts.len() != before
+        } else {
+            false
+        }
+    }
+
+    fn shortcuts(&self) -> Vec<GlobalShortcut> {
+        self.inner
+            .lock()
+            .map(|st| st.shortcuts.iter().map(|(s, _)| s.clone()).collect())
+            .unwrap_or_default()
+    }
+
+    fn dispatch_key_event(&self, ev: &KeyEvent) -> bool {
+        let cb = self.inner.lock().ok().and_then(|st| {
+            st.shortcuts
+                .iter()
+                .find(|(s, _)| s.matches_chord(ev))
+                .map(|(_, cb)| cb.clone())
+        });
+        let Some(cb) = cb else {
+            return false;
+        };
+        if !ev.repeat {
+            cb();
+        }
+        true
+    }
+}
+
 pub fn default_desktop_services() -> PlatformServices {
     let clipboard = DesktopClipboard::default();
     PlatformServices::new(clipboard.clone(), DesktopFileDialog)
@@ -343,4 +459,5 @@ pub fn default_desktop_services() -> PlatformServices {
         .with_secure_storage(DesktopSecureStorage::new())
         .with_device_capabilities(DesktopDeviceCapabilities::new())
         .with_media_playback(DesktopMediaPlaybackBackend::new())
+        .with_system_tray(DesktopSystemTrayBackend::new())
 }

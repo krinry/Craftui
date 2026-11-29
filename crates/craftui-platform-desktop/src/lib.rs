@@ -31,7 +31,8 @@ pub use runner::{AppContext, WindowConfig, WindowLauncher, run_app};
 #[cfg(feature = "hot-reload")]
 pub use runner::{run_hot_reload_cui, run_live_preview_cui};
 pub use services::{
-    DesktopDeviceCapabilities, DesktopSecureStorage, DesktopShareBackend, default_desktop_services,
+    DesktopDeviceCapabilities, DesktopSecureStorage, DesktopShareBackend, DesktopSystemTrayBackend,
+    default_desktop_services,
 };
 pub use tray::{GlobalShortcut, SystemTrayHandle, TrayMenuItem};
 pub use winit::window::WindowId;

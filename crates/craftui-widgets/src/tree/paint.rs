@@ -573,6 +573,17 @@ impl WidgetTree {
                         (None, None) => Brush::Solid(theme.primary),
                     }
                 };
+                let btn_rad = if box_style.radius == CornerRadii::ZERO
+                    || box_style.radius == CornerRadii::all(10.0)
+                {
+                    match self.design_preset {
+                        craftui_core::DesignSystem::Cupertino => CornerRadii::all(8.0),
+                        craftui_core::DesignSystem::WinUi => CornerRadii::all(4.0),
+                        craftui_core::DesignSystem::Material3 => CornerRadii::all(20.0),
+                    }
+                } else {
+                    box_style.radius
+                };
                 match bg_brush {
                     Brush::Solid(c) => {
                         let modulated = if disabled_eff {
@@ -581,35 +592,45 @@ impl WidgetTree {
                             c.lerp(Color::WHITE, 0.12 * hover_t)
                                 .lerp(Color::BLACK, 0.22 * press_t)
                         };
-                        scene.fill_rect(rect, modulated, box_style.radius);
+                        scene.fill_rect(rect, modulated, btn_rad);
                     }
                     other_brush => {
                         let adapted = Self::adapt_brush_to_rect(&other_brush, rect);
-                        scene.fill_rect(rect, adapted, box_style.radius);
+                        scene.fill_rect(rect, adapted, btn_rad);
                         if !disabled_eff && hover_t > 0.01 {
-                            scene.fill_rect(
-                                rect,
-                                Color::WHITE.with_alpha(0.12 * hover_t),
-                                box_style.radius,
-                            );
+                            scene.fill_rect(rect, Color::WHITE.with_alpha(0.12 * hover_t), btn_rad);
                         }
                         if !disabled_eff && press_t > 0.01 {
-                            scene.fill_rect(
-                                rect,
-                                Color::BLACK.with_alpha(0.20 * press_t),
-                                box_style.radius,
-                            );
+                            scene.fill_rect(rect, Color::BLACK.with_alpha(0.20 * press_t), btn_rad);
                         }
                     }
                 }
+                if self.design_preset == craftui_core::DesignSystem::WinUi && !disabled_eff {
+                    scene.stroke_rect(rect, theme.border.with_alpha(0.55), 1.0, btn_rad);
+                }
                 if is_focused {
-                    scene.stroke_rect(
-                        rect.inflate(1.5, 1.5),
-                        theme.background,
-                        1.5,
-                        box_style.radius,
-                    );
-                    scene.stroke_rect(rect.inflate(3.5, 3.5), theme.primary, 2.0, box_style.radius);
+                    match self.design_preset {
+                        craftui_core::DesignSystem::WinUi => {
+                            scene.stroke_rect(rect.inflate(2.0, 2.0), theme.primary, 2.0, btn_rad);
+                        }
+                        craftui_core::DesignSystem::Cupertino => {
+                            scene.stroke_rect(
+                                rect.inflate(2.0, 2.0),
+                                theme.primary.with_alpha(0.70),
+                                1.5,
+                                btn_rad,
+                            );
+                        }
+                        craftui_core::DesignSystem::Material3 => {
+                            scene.stroke_rect(
+                                rect.inflate(1.5, 1.5),
+                                theme.background,
+                                1.5,
+                                btn_rad,
+                            );
+                            scene.stroke_rect(rect.inflate(3.5, 3.5), theme.primary, 2.0, btn_rad);
+                        }
+                    }
                 }
                 let has_visual_children = children.iter().any(|&cid| {
                     self.nodes
@@ -1111,7 +1132,29 @@ impl WidgetTree {
                     }
                     _ => active_idx as f32,
                 };
-                scene.fill_rect(rect, theme.surface_variant, CornerRadii::all(8.0));
+                let (track_rad, pill_rad, has_indicator_line) = match self.design_preset {
+                    craftui_core::DesignSystem::Cupertino => {
+                        (CornerRadii::all(9.0), CornerRadii::all(7.0), false)
+                    }
+                    craftui_core::DesignSystem::WinUi => {
+                        (CornerRadii::all(4.0), CornerRadii::all(4.0), true)
+                    }
+                    craftui_core::DesignSystem::Material3 => {
+                        (CornerRadii::all(8.0), CornerRadii::all(6.0), true)
+                    }
+                };
+                if self.design_preset == craftui_core::DesignSystem::Cupertino {
+                    scene.fill_rect(rect, theme.surface_variant, track_rad);
+                } else if self.design_preset == craftui_core::DesignSystem::WinUi {
+                    scene.stroke_rect(
+                        Rect::new(rect.x, rect.max_y() - 1.0, rect.width, 1.0),
+                        theme.border.with_alpha(0.4),
+                        1.0,
+                        CornerRadii::ZERO,
+                    );
+                } else {
+                    scene.fill_rect(rect, theme.surface_variant.with_alpha(0.5), track_rad);
+                }
                 let tab_w = rect.width / count as f32;
                 let pill_x = rect.x + anim_idx * tab_w;
                 let pill_r = Rect::new(
@@ -1120,17 +1163,40 @@ impl WidgetTree {
                     (tab_w - 6.0).max(4.0),
                     (rect.height - 6.0).max(4.0),
                 );
-                scene.fill_rect(pill_r, theme.surface, CornerRadii::all(6.0));
-                scene.fill_rect(
-                    Rect::new(
-                        pill_r.x + 8.0,
-                        rect.max_y() - 3.0,
-                        (pill_r.width - 16.0).max(4.0),
-                        2.5,
-                    ),
-                    theme.primary,
-                    CornerRadii::all(1.25),
-                );
+                if self.design_preset == craftui_core::DesignSystem::Cupertino {
+                    scene.drop_shadow(
+                        pill_r,
+                        pill_rad,
+                        BoxShadow::drop(0.0, 1.5, 3.0, 0.0, Color::rgba(0, 0, 0, 45)),
+                    );
+                    scene.fill_rect(pill_r, theme.surface, pill_rad);
+                } else if self.design_preset == craftui_core::DesignSystem::WinUi {
+                    scene.fill_rect(pill_r, theme.surface.with_alpha(0.7), pill_rad);
+                } else {
+                    scene.fill_rect(pill_r, theme.surface, pill_rad);
+                }
+                if has_indicator_line {
+                    let ind_h = if self.design_preset == craftui_core::DesignSystem::WinUi {
+                        2.0
+                    } else {
+                        3.0
+                    };
+                    let ind_rad = if self.design_preset == craftui_core::DesignSystem::WinUi {
+                        CornerRadii::all(1.0)
+                    } else {
+                        CornerRadii::all(1.5)
+                    };
+                    scene.fill_rect(
+                        Rect::new(
+                            pill_r.x + 8.0,
+                            rect.max_y() - ind_h - 1.0,
+                            (pill_r.width - 16.0).max(4.0),
+                            ind_h,
+                        ),
+                        theme.primary,
+                        ind_rad,
+                    );
+                }
                 for (i, title) in list.iter().enumerate() {
                     let tx = rect.x + i as f32 * tab_w;
                     let tr = Rect::new(
@@ -1156,7 +1222,7 @@ impl WidgetTree {
                     );
                 }
                 if is_focused {
-                    scene.stroke_rect(rect, theme.primary, 1.5, CornerRadii::all(8.0));
+                    scene.stroke_rect(rect, theme.primary, 1.5, track_rad);
                 }
             }
             WidgetKind::Select {
@@ -1279,13 +1345,29 @@ impl WidgetTree {
                     }
                     _ => sel_idx as f32,
                 };
-                let track_rad = if box_style.radius == CornerRadii::ZERO {
-                    CornerRadii::all(10.0)
+                let (track_rad, pill_rad, has_shadow) = match self.design_preset {
+                    craftui_core::DesignSystem::Cupertino => {
+                        (CornerRadii::all(9.0), CornerRadii::all(7.0), true)
+                    }
+                    craftui_core::DesignSystem::WinUi => {
+                        (CornerRadii::all(4.0), CornerRadii::all(3.0), false)
+                    }
+                    craftui_core::DesignSystem::Material3 => {
+                        let r = (rect.height * 0.5).min(20.0);
+                        (
+                            CornerRadii::all(r),
+                            CornerRadii::all((r - 2.0).max(2.0)),
+                            false,
+                        )
+                    }
+                };
+                let effective_track_rad = if box_style.radius == CornerRadii::ZERO {
+                    track_rad
                 } else {
                     box_style.radius
                 };
                 if box_style.background.is_none() {
-                    scene.fill_rect(rect, theme.surface_variant, track_rad);
+                    scene.fill_rect(rect, theme.surface_variant, effective_track_rad);
                 }
                 let seg_w = (rect.width - 6.0).max(4.0) / count as f32;
                 let pill_r = Rect::new(
@@ -1294,18 +1376,22 @@ impl WidgetTree {
                     seg_w,
                     (rect.height - 6.0).max(4.0),
                 );
-                scene.drop_shadow(
-                    pill_r,
-                    CornerRadii::all(8.0),
-                    BoxShadow::drop(0.0, 1.5, 4.0, 0.0, Color::rgba(0, 0, 0, 48)),
-                );
-                scene.fill_rect(pill_r, theme.surface, CornerRadii::all(8.0));
-                scene.stroke_rect(
-                    pill_r,
-                    theme.border.with_alpha(0.6),
-                    1.0,
-                    CornerRadii::all(8.0),
-                );
+                if has_shadow {
+                    scene.drop_shadow(
+                        pill_r,
+                        pill_rad,
+                        BoxShadow::drop(0.0, 1.5, 4.0, 0.0, Color::rgba(0, 0, 0, 48)),
+                    );
+                }
+                let pill_bg = if self.design_preset == craftui_core::DesignSystem::Material3 {
+                    theme.primary.with_alpha(0.22)
+                } else {
+                    theme.surface
+                };
+                scene.fill_rect(pill_r, pill_bg, pill_rad);
+                if self.design_preset != craftui_core::DesignSystem::Material3 {
+                    scene.stroke_rect(pill_r, theme.border.with_alpha(0.6), 1.0, pill_rad);
+                }
                 for (i, title) in list.iter().enumerate() {
                     let sr = Rect::new(
                         rect.x + 3.0 + i as f32 * seg_w,
@@ -1371,20 +1457,28 @@ impl WidgetTree {
 
                 let item_w = rect.width / count as f32;
 
-                // Active indicator pill (Material 3 style: 64x32dp rounded pill)
-                let pill_w = (item_w * 0.65).clamp(44.0, 72.0);
-                let pill_h = 32.0f32.min(rect.height * 0.55);
-                let pill_cx = rect.x + (anim_idx + 0.5) * item_w;
-                let pill_cy = rect.y + 18.0;
-                let pill_r = Rect::new(
-                    pill_cx - pill_w * 0.5,
-                    pill_cy - pill_h * 0.5,
-                    pill_w,
-                    pill_h,
-                );
-
-                let pill_bg = theme.primary.with_alpha(0.18);
-                scene.fill_rect(pill_r, pill_bg, CornerRadii::all(16.0));
+                // Active indicator pill (Adaptive: Cupertino no pill, WinUI pip, M3 64x32dp pill)
+                if self.design_preset != craftui_core::DesignSystem::Cupertino {
+                    if self.design_preset == craftui_core::DesignSystem::WinUi {
+                        let pip_w = (item_w * 0.4).clamp(16.0, 28.0);
+                        let pip_x = rect.x + (anim_idx + 0.5) * item_w;
+                        let pip_r = Rect::new(pip_x - pip_w * 0.5, rect.max_y() - 3.0, pip_w, 2.5);
+                        scene.fill_rect(pip_r, theme.primary, CornerRadii::all(1.25));
+                    } else {
+                        let pill_w = (item_w * 0.65).clamp(44.0, 72.0);
+                        let pill_h = 32.0f32.min(rect.height * 0.55);
+                        let pill_cx = rect.x + (anim_idx + 0.5) * item_w;
+                        let pill_cy = rect.y + 18.0;
+                        let pill_r = Rect::new(
+                            pill_cx - pill_w * 0.5,
+                            pill_cy - pill_h * 0.5,
+                            pill_w,
+                            pill_h,
+                        );
+                        let pill_bg = theme.primary.with_alpha(0.18);
+                        scene.fill_rect(pill_r, pill_bg, CornerRadii::all(16.0));
+                    }
+                }
 
                 for (i, title) in list.iter().enumerate() {
                     let cx = rect.x + (i as f32 + 0.5) * item_w;
@@ -2050,16 +2144,31 @@ impl WidgetTree {
             }
             WidgetKind::Card { variant } => {
                 let radius = if box_style.radius == CornerRadii::ZERO {
-                    CornerRadii::all(12.0)
+                    match self.design_preset {
+                        craftui_core::DesignSystem::Cupertino => CornerRadii::all(14.0),
+                        craftui_core::DesignSystem::WinUi => CornerRadii::all(6.0),
+                        craftui_core::DesignSystem::Material3 => CornerRadii::all(12.0),
+                    }
                 } else {
                     box_style.radius
                 };
                 match variant {
                     CardVariant::Elevated => {
+                        let (blur, y_off, shadow_alpha) = match self.design_preset {
+                            craftui_core::DesignSystem::Cupertino => (6.0, 2.0, 35),
+                            craftui_core::DesignSystem::WinUi => (3.0, 1.0, 25),
+                            craftui_core::DesignSystem::Material3 => (4.0, 1.5, 45),
+                        };
                         scene.drop_shadow(
                             rect,
                             radius,
-                            BoxShadow::drop(0.0, 1.5, 4.0, 0.0, Color::rgba(0, 0, 0, 45)),
+                            BoxShadow::drop(
+                                0.0,
+                                y_off,
+                                blur,
+                                0.0,
+                                Color::rgba(0, 0, 0, shadow_alpha),
+                            ),
                         );
                         let bg = box_style
                             .background
@@ -2068,6 +2177,9 @@ impl WidgetTree {
                             .unwrap_or(Brush::Solid(theme.surface));
                         let adapted = Self::adapt_brush_to_rect(&bg, rect);
                         scene.fill_rect(rect, adapted, radius);
+                        if self.design_preset == craftui_core::DesignSystem::WinUi {
+                            scene.stroke_rect(rect, theme.border.with_alpha(0.35), 1.0, radius);
+                        }
                     }
                     CardVariant::Filled => {
                         let bg = box_style
