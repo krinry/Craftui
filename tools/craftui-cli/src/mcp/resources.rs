@@ -38,12 +38,12 @@ pub fn read_resource(uri: &str) -> Option<ResourceContent> {
         "craftui://docs/cheatsheet" => Some(ResourceContent {
             uri: uri.to_string(),
             mime_type: Some("text/markdown".to_string()),
-            text: include_str!("../../../../docs/src/dsl/cheatsheet.md").to_string(),
+            text: include_str!("../../resources/cheatsheet.md").to_string(),
         }),
         "craftui://docs/llms-full" => Some(ResourceContent {
             uri: uri.to_string(),
             mime_type: Some("text/plain".to_string()),
-            text: include_str!("../../../../docs/llms-full.txt").to_string(),
+            text: include_str!("../../resources/llms-full.txt").to_string(),
         }),
         "craftui://templates/counter" => Some(ResourceContent {
             uri: uri.to_string(),

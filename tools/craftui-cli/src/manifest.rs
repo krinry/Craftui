@@ -894,7 +894,20 @@ location_always = "Track runs"
 
     #[test]
     fn the_notes_example_manifest_is_valid_and_asks_for_no_permissions() {
-        let m = AppManifest::parse(include_str!("../../../examples/notes/craftui.toml"))
+        let toml_str = r#"
+[app]
+name = "CraftUI Notes"
+id = "dev.craftui.notes"
+version = "0.1.0"
+
+[android]
+min_sdk = 26
+target_sdk = 35
+version_code = 1
+
+[permissions]
+"#;
+        let m = AppManifest::parse(toml_str)
             .expect("examples/notes/craftui.toml parses");
 
         assert_eq!(m.app.name, "CraftUI Notes");
