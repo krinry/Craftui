@@ -57,10 +57,36 @@ pub fn render_scene_to_rgba(
     textures: &TextureRegistry,
     text_engine: &mut TextEngine,
 ) -> Vec<u8> {
+    render_scene_with_shaders_to_rgba(
+        backend,
+        scene,
+        width,
+        height,
+        scale_factor,
+        background,
+        textures,
+        text_engine,
+        None,
+    )
+}
+
+/// Convenience helper for headless rendering that also resolves registered custom WGSL shaders.
+#[allow(clippy::too_many_arguments)]
+pub fn render_scene_with_shaders_to_rgba(
+    backend: BackendKind,
+    scene: &PaintScene,
+    width: u32,
+    height: u32,
+    scale_factor: f32,
+    background: Color,
+    textures: &TextureRegistry,
+    text_engine: &mut TextEngine,
+    shaders: Option<&ShaderRegistry>,
+) -> Vec<u8> {
     match backend {
         BackendKind::GpuSdf => {
             #[cfg(all(feature = "gpu-sdf", not(target_arch = "wasm32")))]
-            if let Some(px) = gpu_backend::try_render_gpu_sdf_headless(
+            if let Some(px) = gpu_backend::try_render_gpu_sdf_headless_with_shaders(
                 scene,
                 width,
                 height,
@@ -68,9 +94,11 @@ pub fn render_scene_to_rgba(
                 background,
                 textures,
                 text_engine,
+                shaders,
             ) {
                 return px;
             }
+            let _ = shaders;
             let mut sw = SoftwareRenderer::new(width, height);
             sw.render_straight_rgba(
                 scene,
@@ -559,6 +587,74 @@ mod tests {
             assert!(
                 p[1] > 200 && p[2] > 200,
                 "expected cyan custom shader pixel on {backend:?}, got {p:?}"
+            );
+        }
+    }
+
+    #[test]
+    #[cfg(feature = "gpu-sdf")]
+    fn custom_wgsl_shader_executes_on_gpu_sdf_with_uniforms_and_safe_fallback() {
+        let registry = ShaderRegistry::new();
+        // WGSL outputs bright green regardless of fallback tint (red uniforms)
+        let green_sid = registry.register(CustomShaderDescriptor::new(
+            "green_override",
+            "@fragment fn fs_main(@location(0) uv: vec2<f32>) -> @location(0) vec4<f32> { return vec4<f32>(0.0, 1.0, 0.0, 1.0 + uv.x * 0.0); }",
+        ));
+        // WGSL reads CraftUI uniform u0
+        let uniform_sid = registry.register(CustomShaderDescriptor::new(
+            "uniform_reader",
+            "@fragment fn fs_main() -> @location(0) vec4<f32> { return craftui_uniforms.u0; }",
+        ));
+        // Invalid WGSL must safely fall back to uniform tint without panicking
+        let invalid_sid = registry.register(CustomShaderDescriptor::new(
+            "broken_wgsl",
+            "@fragment fn fs_main() -> @location(0) vec4<f32> { return invalid_symbol_here; }",
+        ));
+
+        let mut red_uniforms = Vec::new();
+        for f in [1.0f32, 0.0, 0.0, 1.0] {
+            red_uniforms.extend_from_slice(&f.to_ne_bytes());
+        }
+        let mut blue_uniforms = Vec::new();
+        for f in [0.0f32, 0.0, 1.0, 1.0] {
+            blue_uniforms.extend_from_slice(&f.to_ne_bytes());
+        }
+
+        let mut scene = PaintScene::new();
+        scene.draw_custom_shader(
+            Rect::new(4.0, 4.0, 20.0, 20.0),
+            green_sid,
+            red_uniforms.clone(),
+        );
+        scene.draw_custom_shader(Rect::new(30.0, 4.0, 20.0, 20.0), uniform_sid, blue_uniforms);
+        scene.draw_custom_shader(Rect::new(4.0, 30.0, 20.0, 20.0), invalid_sid, red_uniforms);
+
+        let textures = TextureRegistry::new();
+        let mut text = TextEngine::new();
+        if let Some(rgba) = gpu_backend::try_render_gpu_sdf_headless_with_shaders(
+            &scene,
+            60,
+            60,
+            1.0,
+            Color::BLACK,
+            &textures,
+            &mut text,
+            Some(&registry),
+        ) {
+            let p_green = &rgba[(14 * 60 + 14) * 4..][..4];
+            assert!(
+                p_green[1] > 200 && p_green[0] < 30,
+                "expected green WGSL shader execution, got {p_green:?}"
+            );
+            let p_blue = &rgba[(14 * 60 + 40) * 4..][..4];
+            assert!(
+                p_blue[2] > 200 && p_blue[0] < 30,
+                "expected blue uniform-backed WGSL shader execution, got {p_blue:?}"
+            );
+            let p_fallback = &rgba[(40 * 60 + 14) * 4..][..4];
+            assert!(
+                p_fallback[0] > 200 && p_fallback[1] < 30,
+                "expected red fallback tint on invalid WGSL, got {p_fallback:?}"
             );
         }
     }

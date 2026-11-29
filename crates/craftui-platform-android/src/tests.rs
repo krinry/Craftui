@@ -539,3 +539,49 @@ fn test_android_method_channel_plugin_dispatch() {
         serde_json::json!({ "path": "/sdcard/photo.jpg" })
     );
 }
+
+#[test]
+fn android_media_backend_dispatches_method_channel_commands_to_bridge() {
+    use craftui_core::{MediaPlaybackBackend, UiDispatcher};
+    let host = AndroidHost::new(UiDispatcher::new(), 1080, 1920, 2.0);
+    let backend = host.tree.services.media_playback();
+    let pid = backend
+        .open_player("https://example.com/clip.mp4", true)
+        .expect("media player should open");
+    backend.seek(pid, 12.5);
+    backend.set_volume(pid, 0.75);
+    backend.set_muted(pid, true);
+    backend.set_playing(pid, false);
+    backend.close_player(pid);
+
+    let media_cmds: Vec<(String, serde_json::Value)> = host
+        .drain_platform_commands()
+        .into_iter()
+        .filter_map(|cmd| match cmd {
+            crate::AndroidPlatformCommand::InvokeMethodChannel {
+                channel,
+                method,
+                args_json,
+                ..
+            } if channel == "dev.craftui.media" => {
+                Some((method, serde_json::from_str(&args_json).unwrap_or_default()))
+            }
+            _ => None,
+        })
+        .collect();
+
+    let methods: Vec<&str> = media_cmds.iter().map(|(m, _)| m.as_str()).collect();
+    assert_eq!(
+        methods,
+        vec![
+            "openPlayer",
+            "seek",
+            "setVolume",
+            "setMuted",
+            "setPlaying",
+            "closePlayer"
+        ]
+    );
+    assert_eq!(media_cmds[0].1["uri"], "https://example.com/clip.mp4");
+    assert_eq!(media_cmds[0].1["autoplay"], true);
+}

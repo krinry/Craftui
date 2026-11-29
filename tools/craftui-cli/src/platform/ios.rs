@@ -344,6 +344,9 @@ final class CraftUIMethodChannelRouter: NSObject, UIImagePickerControllerDelegat
     private var pendingCameraRequestId: UInt64 = 0
     private var pendingCameraSource: String = "camera"
     private var pendingApp: OpaquePointer?
+    private var mediaPlayers: [Int64: AVPlayer] = [:]
+    private var mediaMuted: [Int64: Bool] = [:]
+    private var mediaVolumes: [Int64: Float] = [:]
 
     func deliverResult(requestId: UInt64, ok: Bool, payload: [String: Any], app: OpaquePointer) {
         let jsonString: String
@@ -376,6 +379,8 @@ final class CraftUIMethodChannelRouter: NSObject, UIImagePickerControllerDelegat
             handleNotifications(requestId: requestId, method: method, args: args, app: app)
         case "dev.craftui.url_launcher":
             handleUrlLauncher(requestId: requestId, method: method, args: args, app: app)
+        case "dev.craftui.media":
+            handleMedia(requestId: requestId, method: method, args: args, app: app)
         default:
             deliverResult(
                 requestId: requestId,
@@ -563,6 +568,61 @@ final class CraftUIMethodChannelRouter: NSObject, UIImagePickerControllerDelegat
             }
         default:
             deliverResult(requestId: requestId, ok: false, payload: ["error": "unknown url_launcher method: \(method)"], app: app)
+        }
+    }
+
+    private func handleMedia(requestId: UInt64, method: String, args: [String: Any], app: OpaquePointer) {
+        let id = (args["id"] as? NSNumber)?.int64Value ?? 0
+        switch method {
+        case "openPlayer":
+            let uriStr = (args["uri"] as? String) ?? ""
+            let autoplay = (args["autoplay"] as? NSNumber)?.boolValue ?? false
+            guard let url = URL(string: uriStr), !uriStr.isEmpty else {
+                deliverResult(requestId: requestId, ok: false, payload: ["error": "invalid media uri"], app: app)
+                return
+            }
+            let player = AVPlayer(url: url)
+            mediaPlayers[id]?.pause()
+            mediaPlayers[id] = player
+            mediaMuted[id] = false
+            mediaVolumes[id] = 1.0
+            if autoplay {
+                player.play()
+            }
+            deliverResult(requestId: requestId, ok: true, payload: ["opened": true, "id": id], app: app)
+        case "setPlaying":
+            let playing = (args["playing"] as? NSNumber)?.boolValue ?? false
+            if playing {
+                mediaPlayers[id]?.play()
+            } else {
+                mediaPlayers[id]?.pause()
+            }
+            deliverResult(requestId: requestId, ok: true, payload: ["playing": playing, "id": id], app: app)
+        case "seek":
+            let secs = max(0.0, (args["positionSecs"] as? NSNumber)?.doubleValue ?? 0.0)
+            let target = CMTime(seconds: secs, preferredTimescale: 600)
+            mediaPlayers[id]?.seek(to: target)
+            deliverResult(requestId: requestId, ok: true, payload: ["positionSecs": secs, "id": id], app: app)
+        case "setVolume":
+            let vol = min(1.0, max(0.0, (args["volume"] as? NSNumber)?.floatValue ?? 1.0))
+            mediaVolumes[id] = vol
+            mediaPlayers[id]?.volume = (mediaMuted[id] ?? false) ? 0.0 : vol
+            deliverResult(requestId: requestId, ok: true, payload: ["volume": Double(vol), "id": id], app: app)
+        case "setMuted":
+            let muted = (args["muted"] as? NSNumber)?.boolValue ?? false
+            mediaMuted[id] = muted
+            mediaPlayers[id]?.isMuted = muted
+            deliverResult(requestId: requestId, ok: true, payload: ["muted": muted, "id": id], app: app)
+        case "closePlayer":
+            if let player = mediaPlayers.removeValue(forKey: id) {
+                player.pause()
+                player.replaceCurrentItem(with: nil)
+            }
+            mediaMuted.removeValue(forKey: id)
+            mediaVolumes.removeValue(forKey: id)
+            deliverResult(requestId: requestId, ok: true, payload: ["closed": true, "id": id], app: app)
+        default:
+            deliverResult(requestId: requestId, ok: false, payload: ["error": "unknown media method: \(method)"], app: app)
         }
     }
 }

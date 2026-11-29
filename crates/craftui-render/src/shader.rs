@@ -2,7 +2,7 @@
 
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicU32, Ordering};
-use std::sync::{Arc, RwLock};
+use std::sync::{Arc, OnceLock, RwLock};
 
 /// Unique identifier for a registered custom WGSL shader.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Default)]
@@ -49,6 +49,12 @@ pub struct ShaderRegistry {
 }
 
 impl ShaderRegistry {
+    /// Return the process-wide global shader registry consulted by GPU render pipelines by default.
+    pub fn global() -> &'static Self {
+        static GLOBAL: OnceLock<ShaderRegistry> = OnceLock::new();
+        GLOBAL.get_or_init(Self::new)
+    }
+
     pub fn new() -> Self {
         Self {
             shaders: Arc::new(RwLock::new(HashMap::new())),

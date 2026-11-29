@@ -233,6 +233,22 @@ impl IosBridgeState {
         }
     }
 
+    /// Queue a non-blocking Swift `MethodChannel` command without waiting for a synchronous reply.
+    pub fn dispatch_method_channel_async(
+        &self,
+        channel: &str,
+        method: &str,
+        args: serde_json::Value,
+    ) {
+        let request_id = self.next_request_id.fetch_add(1, Ordering::Relaxed);
+        self.push_command(IosPlatformCommand::InvokeMethodChannel {
+            request_id,
+            channel: channel.to_string(),
+            method: method.to_string(),
+            args_json: args.to_string(),
+        });
+    }
+
     /// Queue an asynchronous native Swift `MethodChannel` invocation and await its JSON response.
     pub fn invoke_method_channel(
         &self,

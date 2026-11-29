@@ -32,6 +32,7 @@ struct AndroidPlayer {
 pub struct AndroidExoPlayerBackend {
     players: Arc<Mutex<HashMap<PlatformViewId, AndroidPlayer>>>,
     next_id: Arc<AtomicUsize>,
+    bridge: Option<Arc<crate::services::AndroidBridgeState>>,
 }
 
 impl AndroidExoPlayerBackend {
@@ -39,6 +40,16 @@ impl AndroidExoPlayerBackend {
         Self {
             players: Arc::new(Mutex::new(HashMap::new())),
             next_id: Arc::new(AtomicUsize::new(1)),
+            bridge: None,
+        }
+    }
+
+    /// Attach a live [`AndroidBridgeState`] so playback commands dispatch to Android `MediaPlayer`/`ExoPlayer`.
+    pub fn with_bridge(bridge: Arc<crate::services::AndroidBridgeState>) -> Self {
+        Self {
+            players: Arc::new(Mutex::new(HashMap::new())),
+            next_id: Arc::new(AtomicUsize::new(1)),
+            bridge: Some(bridge),
         }
     }
 }
@@ -66,6 +77,13 @@ impl MediaPlaybackBackend for AndroidExoPlayerBackend {
                 },
             );
         }
+        if let Some(ref bridge) = self.bridge {
+            bridge.dispatch_method_channel_async(
+                "dev.craftui.media",
+                "openPlayer",
+                serde_json::json!({ "id": raw, "uri": uri, "autoplay": autoplay }),
+            );
+        }
         Some(id)
     }
 
@@ -83,22 +101,46 @@ impl MediaPlaybackBackend for AndroidExoPlayerBackend {
                 }
             }
         }
+        if let Some(ref bridge) = self.bridge {
+            bridge.dispatch_method_channel_async(
+                "dev.craftui.media",
+                "setPlaying",
+                serde_json::json!({ "id": id.raw_id(), "playing": playing }),
+            );
+        }
     }
 
     fn seek(&self, id: PlatformViewId, position_secs: f32) {
+        let mut clamped = position_secs.max(0.0);
         if let Ok(mut map) = self.players.lock() {
             if let Some(player) = map.get_mut(&id) {
-                player.state.position_secs = position_secs.clamp(0.0, player.state.duration_secs);
+                clamped = position_secs.clamp(0.0, player.state.duration_secs);
+                player.state.position_secs = clamped;
                 player.last_update = std::time::Instant::now();
             }
+        }
+        if let Some(ref bridge) = self.bridge {
+            bridge.dispatch_method_channel_async(
+                "dev.craftui.media",
+                "seek",
+                serde_json::json!({ "id": id.raw_id(), "positionSecs": clamped }),
+            );
         }
     }
 
     fn set_volume(&self, id: PlatformViewId, volume: f32) {
+        let clamped = volume.clamp(0.0, 1.0);
         if let Ok(mut map) = self.players.lock() {
             if let Some(player) = map.get_mut(&id) {
-                player.state.volume = volume.clamp(0.0, 1.0);
+                player.state.volume = clamped;
             }
+        }
+        if let Some(ref bridge) = self.bridge {
+            bridge.dispatch_method_channel_async(
+                "dev.craftui.media",
+                "setVolume",
+                serde_json::json!({ "id": id.raw_id(), "volume": clamped }),
+            );
         }
     }
 
@@ -107,6 +149,13 @@ impl MediaPlaybackBackend for AndroidExoPlayerBackend {
             if let Some(player) = map.get_mut(&id) {
                 player.state.muted = muted;
             }
+        }
+        if let Some(ref bridge) = self.bridge {
+            bridge.dispatch_method_channel_async(
+                "dev.craftui.media",
+                "setMuted",
+                serde_json::json!({ "id": id.raw_id(), "muted": muted }),
+            );
         }
     }
 
@@ -128,6 +177,13 @@ impl MediaPlaybackBackend for AndroidExoPlayerBackend {
     fn close_player(&self, id: PlatformViewId) {
         if let Ok(mut map) = self.players.lock() {
             map.remove(&id);
+        }
+        if let Some(ref bridge) = self.bridge {
+            bridge.dispatch_method_channel_async(
+                "dev.craftui.media",
+                "closePlayer",
+                serde_json::json!({ "id": id.raw_id() }),
+            );
         }
     }
 }

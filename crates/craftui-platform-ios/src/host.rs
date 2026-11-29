@@ -41,7 +41,8 @@ impl IosAppHost {
                 .with_haptics(IosHapticsBackend::new(bridge.clone()))
                 .with_share(IosShareBackend::new(bridge.clone()))
                 .with_secure_storage(IosSecureStorage::new(bridge.clone()))
-                .with_device_capabilities(IosDeviceCapabilities::new(bridge.clone())),
+                .with_device_capabilities(IosDeviceCapabilities::new(bridge.clone()))
+                .with_media_playback(IosAvPlayerBackend::with_bridge(bridge.clone())),
         );
         tree.metrics = WindowMetrics {
             logical_size: Size::new(width_pt.max(1.0), height_pt.max(1.0)),

@@ -342,6 +342,9 @@ class MainActivity : GameActivity() {{
     private var pendingFileRequestId: Long = 0L
     private var pendingCameraRequestId: Long = 0L
     private val pendingNotifRunnables = mutableMapOf<String, Runnable>()
+    private val mediaPlayers = java.util.concurrent.ConcurrentHashMap<Long, android.media.MediaPlayer>()
+    private val mediaMuted = java.util.concurrent.ConcurrentHashMap<Long, Boolean>()
+    private val mediaVolumes = java.util.concurrent.ConcurrentHashMap<Long, Float>()
     private var lastReportedInsetsKey: String = ""
 
     private val cameraPermissionLauncher = registerForActivityResult(
@@ -668,6 +671,7 @@ class MainActivity : GameActivity() {{
                 "dev.craftui.biometrics" -> handleBiometricsChannel(requestId, method, args)
                 "dev.craftui.notifications" -> handleNotificationsChannel(requestId, method, args)
                 "dev.craftui.url_launcher" -> handleUrlLauncherChannel(requestId, method, args)
+                "dev.craftui.media" -> handleMediaChannel(requestId, method, args)
                 else -> onNativeMethodChannelResult(
                     requestId,
                     false,
@@ -901,6 +905,82 @@ class MainActivity : GameActivity() {{
                 JSONObject().put("error", "unknown url_launcher method: $method").toString()
             )
         }}
+    }}
+
+    private fun handleMediaChannel(requestId: Long, method: String, args: JSONObject) {{
+        val id = args.optLong("id", 0L)
+        when (method) {{
+            "openPlayer" -> {{
+                val uriStr = args.optString("uri", "")
+                val autoplay = args.optBoolean("autoplay", false)
+                try {{
+                    val mp = android.media.MediaPlayer()
+                    mp.setDataSource(this, Uri.parse(uriStr))
+                    mp.setOnPreparedListener {{ prepared ->
+                        if (autoplay) prepared.start()
+                    }}
+                    mp.prepareAsync()
+                    mediaPlayers[id]?.release()
+                    mediaPlayers[id] = mp
+                    mediaMuted[id] = false
+                    mediaVolumes[id] = 1.0f
+                    onNativeMethodChannelResult(requestId, true, JSONObject().put("opened", true).put("id", id).toString())
+                }} catch (e: Exception) {{
+                    onNativeMethodChannelResult(requestId, false, JSONObject().put("error", e.message ?: "failed opening player").toString())
+                }}
+            }}
+            "setPlaying" -> {{
+                val playing = args.optBoolean("playing", false)
+                mediaPlayers[id]?.let {{ mp ->
+                    try {{
+                        if (playing && !mp.isPlaying) mp.start()
+                        else if (!playing && mp.isPlaying) mp.pause()
+                    }} catch (_: Exception) {{}}
+                }}
+                onNativeMethodChannelResult(requestId, true, JSONObject().put("playing", playing).put("id", id).toString())
+            }}
+            "seek" -> {{
+                val posMs = (args.optDouble("positionSecs", 0.0) * 1000.0).toInt().coerceAtLeast(0)
+                try {{ mediaPlayers[id]?.seekTo(posMs) }} catch (_: Exception) {{}}
+                onNativeMethodChannelResult(requestId, true, JSONObject().put("seekMs", posMs).put("id", id).toString())
+            }}
+            "setVolume" -> {{
+                val vol = args.optDouble("volume", 1.0).toFloat().coerceIn(0.0f, 1.0f)
+                mediaVolumes[id] = vol
+                val eff = if (mediaMuted[id] == true) 0.0f else vol
+                try {{ mediaPlayers[id]?.setVolume(eff, eff) }} catch (_: Exception) {{}}
+                onNativeMethodChannelResult(requestId, true, JSONObject().put("volume", vol.toDouble()).put("id", id).toString())
+            }}
+            "setMuted" -> {{
+                val muted = args.optBoolean("muted", false)
+                mediaMuted[id] = muted
+                val eff = if (muted) 0.0f else (mediaVolumes[id] ?: 1.0f)
+                try {{ mediaPlayers[id]?.setVolume(eff, eff) }} catch (_: Exception) {{}}
+                onNativeMethodChannelResult(requestId, true, JSONObject().put("muted", muted).put("id", id).toString())
+            }}
+            "closePlayer" -> {{
+                mediaPlayers.remove(id)?.let {{ mp ->
+                    try {{ mp.stop() }} catch (_: Exception) {{}}
+                    try {{ mp.release() }} catch (_: Exception) {{}}
+                }}
+                mediaMuted.remove(id)
+                mediaVolumes.remove(id)
+                onNativeMethodChannelResult(requestId, true, JSONObject().put("closed", true).put("id", id).toString())
+            }}
+            else -> onNativeMethodChannelResult(
+                requestId,
+                false,
+                JSONObject().put("error", "unknown media method: $method").toString()
+            )
+        }}
+    }}
+
+    override fun onDestroy() {{
+        mediaPlayers.values.forEach {{ mp ->
+            try {{ mp.release() }} catch (_: Exception) {{}}
+        }}
+        mediaPlayers.clear()
+        super.onDestroy()
     }}
 
     private external fun nativeOnPermissionResults(

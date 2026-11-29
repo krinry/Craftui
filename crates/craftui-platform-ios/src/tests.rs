@@ -379,3 +379,48 @@ fn test_ios_method_channel_plugin_dispatch() {
         craftui_ios_app_destroy(app);
     }
 }
+
+#[test]
+fn ios_media_backend_dispatches_method_channel_commands_to_bridge() {
+    use craftui_core::MediaPlaybackBackend;
+    let app = craftui_ios_app_create(390.0, 844.0, 3.0);
+    unsafe {
+        let host_ref = &*app;
+        let backend = host_ref.tree.services.media_playback();
+        let pid = backend
+            .open_player("https://example.com/audio.m4a", false)
+            .expect("iOS AVPlayer backend should open");
+        backend.set_playing(pid, true);
+        backend.seek(pid, 4.0);
+        backend.set_volume(pid, 0.5);
+        backend.set_muted(pid, true);
+        backend.close_player(pid);
+
+        let mut methods = Vec::new();
+        let mut buf = [0u8; 1024];
+        loop {
+            let n = craftui_ios_app_poll_command_json(app, buf.as_mut_ptr(), buf.len());
+            if n <= 0 {
+                break;
+            }
+            let s = std::str::from_utf8(&buf[..n as usize]).unwrap();
+            if s.contains("\"dev.craftui.media\"")
+                && let Ok(v) = serde_json::from_str::<serde_json::Value>(s)
+            {
+                methods.push(v["method"].as_str().unwrap().to_string());
+            }
+        }
+        assert_eq!(
+            methods,
+            vec![
+                "openPlayer",
+                "setPlaying",
+                "seek",
+                "setVolume",
+                "setMuted",
+                "closePlayer"
+            ]
+        );
+        craftui_ios_app_destroy(app);
+    }
+}

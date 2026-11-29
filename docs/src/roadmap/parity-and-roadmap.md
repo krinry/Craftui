@@ -104,3 +104,13 @@ This document provides an honest, engineering-level assessment of where **CraftU
    - Explicitly marked all 9 example crates with `publish = false`.
    - Verified topological dry-run packaging and manifest verification across all 17 workspace crates via `scripts/publish-crates.sh --package-check`.
    - Verified dry-run publishing of root leaf crate `craftui-core` and procedural macro crate `craftui-macros`.
+
+#### Phase E — Custom WGSL GPU Pipeline, Native Mobile Media & `v0.1.0` Prep [COMPLETED]
+1. **Live Custom WGSL Shader Execution (`GpuSdfBackend`):**
+   - Added `ShaderRegistry::global()`, dynamic WGSL fragment shader compilation (`ensure_custom_shader_pipeline`) with `wgpu` validation error scopes, uniform buffer binding (`CraftUiCustomUniforms`), scissor clipping, and safe solid-tint fallback on unregistered or invalid shaders.
+   - Added `render_scene_with_shaders_to_rgba` and verified headless GPU WGSL shader execution + uniform reads + fallback safety.
+2. **Native Mobile Media Bridges (`dev.craftui.media`):**
+   - Connected `AndroidExoPlayerBackend` (`crates/craftui-platform-android`) and `IosAvPlayerBackend` (`crates/craftui-platform-ios`) directly to `AndroidBridgeState` / `IosBridgeState` via non-blocking `MethodChannel` commands (`openPlayer`, `setPlaying`, `seek`, `setVolume`, `setMuted`, `closePlayer`).
+   - Added real `android.media.MediaPlayer` and `AVFoundation.AVPlayer` handlers in generated Android `MainActivity.kt` and iOS `CraftUIPermissions.swift` CLI templates.
+3. **`v0.1.0` Release & Documentation Sync:**
+   - Updated `CHANGELOG.md` and `README.md` with verified CI checks, status tables, and feature documentation.
