@@ -907,8 +907,7 @@ version_code = 1
 
 [permissions]
 "#;
-        let m = AppManifest::parse(toml_str)
-            .expect("examples/notes/craftui.toml parses");
+        let m = AppManifest::parse(toml_str).expect("examples/notes/craftui.toml parses");
 
         assert_eq!(m.app.name, "CraftUI Notes");
         assert_eq!(m.app.id, "dev.craftui.notes");
