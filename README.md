@@ -1,7 +1,7 @@
 # CraftUI
 
 A declarative UI framework written in Rust. One codebase draws its own
-interface on desktop (Linux, macOS, Windows), Android and the Web. MIT licensed.
+interface on desktop (Linux, macOS, Windows), Android, iOS and the Web. MIT licensed.
 
 You describe the interface in `.cui` files, which are compiled to Rust when the
 app is built, and keep the app's logic in ordinary Rust.
@@ -50,21 +50,19 @@ What the project's CI checks on every change, and what it does not.
 
 | Area | Checked automatically | Not checked |
 |---|---|---|
-| Framework (Linux) | Formatting, clippy with warnings denied, the whole test suite. UI tests run without a window. | Real windows, GPU output, system dialogs. |
-| Web | The notes app is built to WebAssembly and driven in headless Chrome: it starts, paints, opens the editor, accepts typing, saves, and restores after a reload. | Other browsers; real GPUs; touch input; mobile browsers. |
-| Android | The notes app is built into a debug APK and the package is inspected (id, native library, entry point, SDK level). | **Running on a device or emulator.** Release signing. |
-| macOS, Windows | Clippy with warnings denied and the whole test suite, on every change. | Real windows, GPU output, system dialogs. |
-| iOS | Nothing beyond compiling shared code. A platform crate and project templates exist. | Building, linking and running an iOS app. |
+| Framework (Linux) | Formatting, clippy with warnings denied, the whole test suite (including headless GPU-SDF WGSL shader & screenshot tests). UI tests run without a window. | Interactive desktop windows & tray popups. |
+| Web | The notes and Craftpad apps are built to WebAssembly and driven in headless Chrome: start, paint, edit, save, and reload. | Real mobile browsers; WebGPU driver variance. |
+| Android | The notes app is built into a debug APK (`craftui build --platform android`), package contents verified, plus an ARM64 emulator boot smoke job in CI. | Release Play Store signing; physical-device hardware camera/media UI. |
+| macOS, Windows | Clippy with warnings denied and the whole test suite on every pull request and push. | Interactive windows, hardware media playback. |
+| iOS | `craftui-platform-ios` compiles for `aarch64-apple-ios-sim` and generated Swift templates (`AVFoundation`, UIKit, `MethodChannel`) are typechecked with `swiftc` in macOS CI. | Linking and running an `.ipa` bundle on a physical iPhone or interactive Simulator UI. |
 
 Known gaps:
 
-- Some widget names are accepted by the language but not implemented yet; see
-  the end of the [widget catalog](docs/src/widgets/catalog.md).
+- `crates.io` initial `0.1.0` publishing is scripted in `scripts/publish-crates.sh` and verified via `--package-check` / dry-run, awaiting maintainer `CARGO_REGISTRY_TOKEN`.
 - Editing `.cui` files while the app runs uses an interpreter (`craftui-runtime`)
   separate from the build-time compiler (`craftui-dsl`); all built-in widgets
   and Material 3 variants are aligned, though subtle expression edge cases can still differ.
-- The Android project template declares `INTERNET` and biometric permissions
-  even when the app asks for none.
+- Native media playback dispatches `dev.craftui.media` (`android.media.MediaPlayer` on Android, `AVPlayer` on iOS); desktop playback state tracks elapsed duration without bundling a heavy audio/video decoder crate.
 - The lean WebAssembly file for the notes app is about 4.1 MB before compression (~1.21 MB gzipped).
 
 ## What is in the box

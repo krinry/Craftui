@@ -7,6 +7,12 @@ Notable changes to CraftUI. The format follows
 
 ### Added
 
+- **Custom WGSL Shaders (`craftui-render`, `craftui-widgets`):** `ShaderId`, `CustomShaderDescriptor`, `ShaderRegistry::global()`, `PaintCommand::CustomShader`, and `WidgetKind::CustomShader` with real GPU pipeline compilation & execution in `GpuSdfBackend` plus graceful CPU/fallback rendering.
+- **Rich Text Editor & Media Player:** `WidgetKind::RichTextEditor` (`RichEditorController`, `B`/`I`/`U` toolbar, styled span undo/redo history, formatted clipboard, IME preedit, wheel scroll clamping) and `WidgetKind::MediaPlayer` (`MediaController`, transport controls, `MediaPlaybackBackend` with Android `MediaPlayer`, iOS `AVPlayer`, and desktop backends).
+- **Desktop System Tray & Global Shortcuts:** `SystemTrayBackend`, `TrayMenuItem`, and `GlobalShortcut` abstractions in `craftui-core` wired to `DesktopSystemTrayBackend` and `SystemTrayHandle` with non-repeating key chord dispatch.
+- **Adaptive Design Presets & Multi-Window:** `DesignSystem::{Material3, Cupertino, WinUi}` adaptive widget geometry (`Button`, `Tabs`, `SegmentedControl`, `BottomNavBar`, `Card`) and multi-window `WindowLauncher` support.
+- **i18n, RTL & Form Validation:** `LocalizationCatalog` JSON translation loading with `{param}` interpolation, BCP-47 RTL mirroring (`WidgetTree::set_locale`/`set_direction`), reactive `FieldValidator`/`FormGroup`, `MenuBar`, and cross-widget `Draggable`/`DropTarget`.
+- **Mobile MethodChannel Plugins & CI:** Official `MethodChannel` dispatchers for `camera`, `biometrics`, `notifications`, `url_launcher`, and `media` on Android/iOS, `iOS Simulator` Swift template typecheck CI, and `scripts/publish-crates.sh` multi-crate topological publish pipeline.
 - `examples/notes`: a notes app for Android, the Web and desktop with model,
   storage and UI tests. It is the reference example.
 - Continuous integration (`.github/workflows/ci.yml`): formatting, clippy with

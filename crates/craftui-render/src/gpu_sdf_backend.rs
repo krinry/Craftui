@@ -236,6 +236,54 @@ fn fs_backdrop_composite(in: FullscreenOut) -> @location(0) vec4<f32> {
 }
 "#;
 
+const CUSTOM_SHADER_PRELUDE_WGSL: &str = r#"
+struct CraftUiCustomUniforms {
+    xform_0: vec4<f32>,
+    xform_1: vec4<f32>,
+    rect: vec4<f32>,
+    target_and_scale: vec4<f32>,
+    u0: vec4<f32>,
+    u1: vec4<f32>,
+    u2: vec4<f32>,
+    u3: vec4<f32>,
+};
+
+@group(0) @binding(0) var<uniform> craftui_uniforms: CraftUiCustomUniforms;
+
+struct CraftUiCustomVsOut {
+    @builtin(position) clip_pos: vec4<f32>,
+    @location(0) uv: vec2<f32>,
+};
+
+@vertex
+fn craftui_custom_vs(@builtin(vertex_index) vertex_index: u32) -> CraftUiCustomVsOut {
+    let corner_x = f32(vertex_index & 1u);
+    let corner_y = f32((vertex_index >> 1u) & 1u);
+    let local_pos = craftui_uniforms.rect.xy + vec2<f32>(corner_x, corner_y) * max(craftui_uniforms.rect.zw, vec2<f32>(0.0));
+    let screen_pos = vec2<f32>(
+        dot(craftui_uniforms.xform_0.xy, local_pos) + craftui_uniforms.xform_1.x,
+        dot(craftui_uniforms.xform_0.zw, local_pos) + craftui_uniforms.xform_1.y,
+    );
+    let phys_pos = screen_pos * craftui_uniforms.target_and_scale.z;
+    let ndc_x = (phys_pos.x / max(craftui_uniforms.target_and_scale.x, 1.0)) * 2.0 - 1.0;
+    let ndc_y = 1.0 - (phys_pos.y / max(craftui_uniforms.target_and_scale.y, 1.0)) * 2.0;
+    var out: CraftUiCustomVsOut;
+    out.clip_pos = vec4<f32>(ndc_x, ndc_y, 0.0, 1.0);
+    out.uv = vec2<f32>(corner_x, corner_y);
+    return out;
+}
+"#;
+
+#[repr(C)]
+#[derive(Clone, Copy, Pod, Zeroable)]
+struct CustomShaderUniforms {
+    xform_0: [f32; 4],
+    xform_1: [f32; 4],
+    rect: [f32; 4],
+    target_and_scale: [f32; 4],
+    user_data: [[f32; 4]; 4],
+}
+
 #[repr(C)]
 #[derive(Clone, Copy, Pod, Zeroable)]
 struct GlobalsUniform {
@@ -455,6 +503,10 @@ pub struct GpuSdfBackend {
 
     backdrop_bgl: wgpu::BindGroupLayout,
     backdrop_pipeline: wgpu::RenderPipeline,
+
+    custom_bgl: wgpu::BindGroupLayout,
+    custom_pl: wgpu::PipelineLayout,
+    custom_pipeline_cache: HashMap<(u32, u64), Option<wgpu::RenderPipeline>>,
 
     atlas_tex: wgpu::Texture,
     _atlas_view: wgpu::TextureView,
@@ -910,6 +962,25 @@ impl GpuSdfBackend {
             wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING,
         );
 
+        let custom_bgl = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("craftui-custom-shader-bgl"),
+            entries: &[wgpu::BindGroupLayoutEntry {
+                binding: 0,
+                visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
+                ty: wgpu::BindingType::Buffer {
+                    ty: wgpu::BufferBindingType::Uniform,
+                    has_dynamic_offset: false,
+                    min_binding_size: None,
+                },
+                count: None,
+            }],
+        });
+        let custom_pl = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            label: Some("craftui-custom-shader-pl"),
+            bind_group_layouts: &[Some(&custom_bgl)],
+            immediate_size: 0,
+        });
+
         let scene_tex = RenderTargetTex::new(device, "craftui-sdf-scene", w, h);
 
         Self {
@@ -933,6 +1004,9 @@ impl GpuSdfBackend {
             kawase_up_pipeline,
             backdrop_bgl,
             backdrop_pipeline,
+            custom_bgl,
+            custom_pl,
+            custom_pipeline_cache: HashMap::new(),
             atlas_tex,
             _atlas_view: atlas_view,
             atlas_alloc: AtlasAllocator::new(size2(atlas_size as i32, atlas_size as i32)),
@@ -2099,6 +2173,183 @@ impl GpuSdfBackend {
         pass.draw(0..3, 0..1);
     }
 
+    fn custom_shader_hash(desc: &crate::CustomShaderDescriptor) -> u64 {
+        let mut h = DefaultHasher::new();
+        desc.wgsl.hash(&mut h);
+        desc.entry_point.hash(&mut h);
+        h.finish()
+    }
+
+    fn ensure_custom_shader_pipeline(
+        &mut self,
+        device: &wgpu::Device,
+        shader_id: crate::ShaderId,
+        desc: &crate::CustomShaderDescriptor,
+    ) -> bool {
+        let hash = Self::custom_shader_hash(desc);
+        let key = (shader_id.raw(), hash);
+        if let Some(cached) = self.custom_pipeline_cache.get(&key) {
+            return cached.is_some();
+        }
+        if !desc.wgsl.contains("@fragment") || !desc.wgsl.contains(&desc.entry_point) {
+            self.custom_pipeline_cache.insert(key, None);
+            return false;
+        }
+
+        let source = if desc.wgsl.contains("fn craftui_custom_vs") {
+            desc.wgsl.clone()
+        } else {
+            format!("{CUSTOM_SHADER_PRELUDE_WGSL}\n{}", desc.wgsl)
+        };
+
+        #[cfg(not(target_arch = "wasm32"))]
+        let err_scope = device.push_error_scope(wgpu::ErrorFilter::Validation);
+
+        let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+            label: Some(&desc.label),
+            source: wgpu::ShaderSource::Wgsl(source.into()),
+        });
+        let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            label: Some(&desc.label),
+            layout: Some(&self.custom_pl),
+            vertex: wgpu::VertexState {
+                module: &module,
+                entry_point: Some("craftui_custom_vs"),
+                compilation_options: Default::default(),
+                buffers: &[],
+            },
+            primitive: wgpu::PrimitiveState {
+                topology: wgpu::PrimitiveTopology::TriangleStrip,
+                strip_index_format: None,
+                front_face: wgpu::FrontFace::Ccw,
+                cull_mode: None,
+                polygon_mode: wgpu::PolygonMode::Fill,
+                unclipped_depth: false,
+                conservative: false,
+            },
+            depth_stencil: None,
+            multisample: wgpu::MultisampleState::default(),
+            fragment: Some(wgpu::FragmentState {
+                module: &module,
+                entry_point: Some(&desc.entry_point),
+                compilation_options: Default::default(),
+                targets: &[Some(wgpu::ColorTargetState {
+                    format: wgpu::TextureFormat::Rgba8Unorm,
+                    blend: Some(wgpu::BlendState::ALPHA_BLENDING),
+                    write_mask: wgpu::ColorWrites::ALL,
+                })],
+            }),
+            multiview_mask: None,
+            cache: None,
+        });
+
+        #[cfg(not(target_arch = "wasm32"))]
+        if let Some(err) = pollster::block_on(err_scope.pop()) {
+            tracing::warn!(
+                "custom WGSL shader '{}' validation error: {err}",
+                desc.label
+            );
+            self.custom_pipeline_cache.insert(key, None);
+            return false;
+        }
+
+        self.custom_pipeline_cache.insert(key, Some(pipeline));
+        true
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn render_custom_shader_pass(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        encoder: &mut wgpu::CommandEncoder,
+        inst_cursor: &mut usize,
+        uniform_cursor: &mut usize,
+        background: Color,
+        shader_id: crate::ShaderId,
+        desc: &crate::CustomShaderDescriptor,
+        rect: Rect,
+        uniforms: &[u8],
+        xf0: [f32; 4],
+        xf1: [f32; 4],
+        scale_factor: f32,
+        cur_clip: Rect,
+    ) {
+        self.flush_pending(device, queue, encoder, inst_cursor, background);
+
+        let key = (shader_id.raw(), Self::custom_shader_hash(desc));
+        let Some(Some(pipeline)) = self.custom_pipeline_cache.get(&key) else {
+            return;
+        };
+
+        let mut user_bytes = [0u8; 64];
+        let copy_len = uniforms.len().min(64);
+        user_bytes[..copy_len].copy_from_slice(&uniforms[..copy_len]);
+        let user_data: [[f32; 4]; 4] = *bytemuck::from_bytes(&user_bytes);
+
+        let sf = scale_factor.max(1.0);
+        let u_idx = *uniform_cursor;
+        *uniform_cursor += 1;
+        let u_buf = Self::ensure_uniform_buf(&mut self.uniform_pool, device, u_idx);
+        queue.write_buffer(
+            u_buf,
+            0,
+            bytemuck::bytes_of(&CustomShaderUniforms {
+                xform_0: xf0,
+                xform_1: xf1,
+                rect: [rect.x, rect.y, rect.width, rect.height],
+                target_and_scale: [
+                    self.width as f32,
+                    self.height as f32,
+                    sf,
+                    uniforms.len() as f32,
+                ],
+                user_data,
+            }),
+        );
+        let bg = device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: None,
+            layout: &self.custom_bgl,
+            entries: &[wgpu::BindGroupEntry {
+                binding: 0,
+                resource: u_buf.as_entire_binding(),
+            }],
+        });
+
+        let target_view = if let Some(top) = self.layer_stack.last() {
+            &self.layer_pool[top.tex_idx].view
+        } else {
+            &self.scene_tex.view
+        };
+
+        let sx0 = (cur_clip.x * sf).floor().clamp(0.0, self.width as f32) as u32;
+        let sy0 = (cur_clip.y * sf).floor().clamp(0.0, self.height as f32) as u32;
+        let sx1 = (cur_clip.max_x() * sf).ceil().clamp(0.0, self.width as f32) as u32;
+        let sy1 = (cur_clip.max_y() * sf)
+            .ceil()
+            .clamp(0.0, self.height as f32) as u32;
+
+        let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+            label: Some("craftui-custom-shader-pass"),
+            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                view: target_view,
+                depth_slice: None,
+                resolve_target: None,
+                ops: wgpu::Operations {
+                    load: wgpu::LoadOp::Load,
+                    store: wgpu::StoreOp::Store,
+                },
+            })],
+            ..Default::default()
+        });
+        if sx1 > sx0 && sy1 > sy0 {
+            pass.set_scissor_rect(sx0, sy0, sx1 - sx0, sy1 - sy0);
+            pass.set_pipeline(pipeline);
+            pass.set_bind_group(0, &bg, &[]);
+            pass.draw(0..4, 0..1);
+        }
+    }
+
     #[allow(clippy::too_many_arguments)]
     pub fn render_to_scene(
         &mut self,
@@ -2111,6 +2362,33 @@ impl GpuSdfBackend {
         textures: &TextureRegistry,
         text_engine: &mut TextEngine,
     ) {
+        self.render_to_scene_with_shaders(
+            device,
+            queue,
+            encoder,
+            paint_scene,
+            scale_factor,
+            background,
+            textures,
+            text_engine,
+            None,
+        );
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub fn render_to_scene_with_shaders(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        encoder: &mut wgpu::CommandEncoder,
+        paint_scene: &PaintScene,
+        scale_factor: f32,
+        background: Color,
+        textures: &TextureRegistry,
+        text_engine: &mut TextEngine,
+        shaders: Option<&crate::ShaderRegistry>,
+    ) {
+        let active_shaders = shaders.unwrap_or_else(|| crate::ShaderRegistry::global());
         self.pending_instances.clear();
         self.pending_batches.clear();
         self.layer_stack.clear();
@@ -2601,25 +2879,50 @@ impl GpuSdfBackend {
                         },
                     );
                 }
-                PaintCommand::CustomShader { rect, uniforms, .. } => {
-                    let color = crate::cpu_backend::unpack_shader_uniform_color(uniforms);
-                    let c = color.to_rgba_f32();
-                    self.push_quad(
-                        QuadBatchKind::Sdf(None),
-                        SdfQuadInstance {
-                            xform_0: xf0,
-                            xform_1: [xm[4], xm[5], 0.0, 0.0],
-                            rect: [rect.x, rect.y, rect.width, rect.height],
-                            radii: [0.0; 4],
-                            color0: c,
-                            color1: c,
-                            grad_pts: [0.0, 0.0, 1.0, 1.0],
-                            params: [0.0, 0.0, 1.0, 1.0],
-                            uv_rect: [0.0, 0.0, 1.0, 1.0],
-                            clip_rect,
-                            clip_radii,
-                        },
-                    );
+                PaintCommand::CustomShader {
+                    rect,
+                    shader_id,
+                    uniforms,
+                } => {
+                    if let Some(desc) = active_shaders.get(*shader_id)
+                        && self.ensure_custom_shader_pipeline(device, *shader_id, &desc)
+                    {
+                        self.render_custom_shader_pass(
+                            device,
+                            queue,
+                            encoder,
+                            &mut inst_cursor,
+                            &mut uniform_cursor,
+                            background,
+                            *shader_id,
+                            &desc,
+                            *rect,
+                            uniforms,
+                            xf0,
+                            [xm[4], xm[5], 0.0, 0.0],
+                            scale_factor,
+                            cur_clip,
+                        );
+                    } else {
+                        let color = crate::cpu_backend::unpack_shader_uniform_color(uniforms);
+                        let c = color.to_rgba_f32();
+                        self.push_quad(
+                            QuadBatchKind::Sdf(None),
+                            SdfQuadInstance {
+                                xform_0: xf0,
+                                xform_1: [xm[4], xm[5], 0.0, 0.0],
+                                rect: [rect.x, rect.y, rect.width, rect.height],
+                                radii: [0.0; 4],
+                                color0: c,
+                                color1: c,
+                                grad_pts: [0.0, 0.0, 1.0, 1.0],
+                                params: [0.0, 0.0, 1.0, 1.0],
+                                uv_rect: [0.0, 0.0, 1.0, 1.0],
+                                clip_rect,
+                                clip_radii,
+                            },
+                        );
+                    }
                 }
             }
         }

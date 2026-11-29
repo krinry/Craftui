@@ -212,6 +212,8 @@ fn test_mobile_bridges_emit_method_channel_dispatchers_for_builtin_plugins() {
     assert!(kt.contains("dev.craftui.biometrics"));
     assert!(kt.contains("dev.craftui.notifications"));
     assert!(kt.contains("dev.craftui.url_launcher"));
+    assert!(kt.contains("dev.craftui.media"));
+    assert!(kt.contains("android.media.MediaPlayer"));
     assert!(kt.contains("onNativeMethodChannelResult"));
 
     crate::platform::ios::emit_ios_template_with_manifest(
@@ -230,6 +232,8 @@ fn test_mobile_bridges_emit_method_channel_dispatchers_for_builtin_plugins() {
     assert!(perms_swift.contains("dev.craftui.biometrics"));
     assert!(perms_swift.contains("dev.craftui.notifications"));
     assert!(perms_swift.contains("dev.craftui.url_launcher"));
+    assert!(perms_swift.contains("dev.craftui.media"));
+    assert!(perms_swift.contains("AVPlayer("));
     assert!(vc_swift.contains("case \"method_channel\":"));
 
     let _ = std::fs::remove_dir_all(&tmp);

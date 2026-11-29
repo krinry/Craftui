@@ -47,7 +47,8 @@ impl AndroidHost {
                 .with_share(AndroidShareBackend::new(bridge.clone()))
                 .with_secure_storage(AndroidSecureStorage::new(bridge.clone()))
                 .with_device_capabilities(AndroidDeviceCapabilities::new(bridge.clone()))
-                .with_file_dialog(AndroidFileDialogBridge::new(bridge.clone())),
+                .with_file_dialog(AndroidFileDialogBridge::new(bridge.clone()))
+                .with_media_playback(AndroidExoPlayerBackend::with_bridge(bridge.clone())),
         );
         let sf = scale_factor.max(1.0);
         tree.metrics = WindowMetrics {

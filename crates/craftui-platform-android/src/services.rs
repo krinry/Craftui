@@ -218,6 +218,25 @@ impl AndroidBridgeState {
             .unwrap_or_default()
     }
 
+    /// Queue a non-blocking Kotlin `MethodChannel` command without waiting for a synchronous reply.
+    pub fn dispatch_method_channel_async(
+        &self,
+        channel: &str,
+        method: &str,
+        args: serde_json::Value,
+    ) {
+        if self.is_terminated() {
+            return;
+        }
+        let request_id = self.alloc_request_id();
+        self.push_command(AndroidPlatformCommand::InvokeMethodChannel {
+            request_id,
+            channel: channel.to_string(),
+            method: method.to_string(),
+            args_json: args.to_string(),
+        });
+    }
+
     /// Queue an asynchronous native Kotlin `MethodChannel` invocation and await its JSON response.
     pub fn invoke_method_channel(
         &self,

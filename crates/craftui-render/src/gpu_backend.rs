@@ -1054,6 +1054,7 @@ fn encode_vello_scene(
 /// Render a scene headlessly via `GpuSdfBackend` onto an offscreen `wgpu` texture and read back
 /// straight RGBA8 bytes (falls back to `None` if no GPU/software Vulkan/GL adapter is present).
 #[cfg(all(feature = "gpu-sdf", not(target_arch = "wasm32")))]
+#[allow(clippy::too_many_arguments)]
 pub fn try_render_gpu_sdf_headless(
     scene: &PaintScene,
     width: u32,
@@ -1062,6 +1063,31 @@ pub fn try_render_gpu_sdf_headless(
     background: Color,
     textures: &TextureRegistry,
     text_engine: &mut TextEngine,
+) -> Option<Vec<u8>> {
+    try_render_gpu_sdf_headless_with_shaders(
+        scene,
+        width,
+        height,
+        scale_factor,
+        background,
+        textures,
+        text_engine,
+        None,
+    )
+}
+
+/// Headless GPU-SDF rasterization that also resolves `PaintCommand::CustomShader` against `shaders`.
+#[cfg(all(feature = "gpu-sdf", not(target_arch = "wasm32")))]
+#[allow(clippy::too_many_arguments)]
+pub fn try_render_gpu_sdf_headless_with_shaders(
+    scene: &PaintScene,
+    width: u32,
+    height: u32,
+    scale_factor: f32,
+    background: Color,
+    textures: &TextureRegistry,
+    text_engine: &mut TextEngine,
+    shaders: Option<&crate::ShaderRegistry>,
 ) -> Option<Vec<u8>> {
     let instance = wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle());
     let adapter = pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
@@ -1095,7 +1121,7 @@ pub fn try_render_gpu_sdf_headless(
     let h = height.max(1);
     let mut sdf = GpuSdfBackend::new(&device, &queue, w, h, wgpu::TextureFormat::Rgba8Unorm);
     let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
-    sdf.render_to_scene(
+    sdf.render_to_scene_with_shaders(
         &device,
         &queue,
         &mut encoder,
@@ -1104,6 +1130,7 @@ pub fn try_render_gpu_sdf_headless(
         background,
         textures,
         text_engine,
+        shaders,
     );
 
     let unpadded_bpr = w * 4;
