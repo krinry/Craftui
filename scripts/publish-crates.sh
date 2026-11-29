@@ -53,7 +53,18 @@ case "$MODE" in
   --publish)
     for pkg in "${CRATES[@]}"; do
       echo "==> Publishing $pkg to crates.io"
-      cargo publish --locked -p "$pkg"
+      set +e
+      out="$(cargo publish --locked -p "$pkg" 2>&1)"
+      rc=$?
+      set -e
+      echo "$out"
+      if [ "$rc" -ne 0 ]; then
+        if echo "$out" | grep -qiE "already exists|already uploaded"; then
+          echo "==> $pkg is already published at this version; skipping."
+          continue
+        fi
+        exit "$rc"
+      fi
       echo "Waiting 20s for crates.io index propagation..."
       sleep 20
     done
