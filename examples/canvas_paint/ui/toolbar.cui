@@ -9,53 +9,83 @@ export component CanvasToolbar {
         background: Theme.surface;
         border_width: 1;
         border_color: Theme.border;
-        padding_x: 16dp;
+        border_radius: 14dp;
+        padding_x: 18dp;
         padding_y: 10dp;
-        gap: 14dp;
+        gap: 16dp;
         align: Center;
         justify: SpaceBetween;
 
         Row {
-            gap: 10dp;
+            gap: 12dp;
             align: Center;
-            Icon {
-                svg: "edit";
-                size: 20;
-                color: Theme.primary;
+
+            Container {
+                background: Theme.primary_container;
+                border_radius: 10dp;
+                padding_x: 8dp;
+                padding_y: 8dp;
+
+                Icon {
+                    svg: "edit";
+                    size: 20;
+                    color: Theme.primary;
+                }
             }
-            Text {
-                text: "CraftUI Vector Sketchpad";
-                font_size: 18;
-                font_weight: Bold;
-                color: Theme.text_primary;
-            }
-            Text {
-                text: status_text;
-                font_size: 13;
-                color: Theme.text_secondary;
+
+            Column {
+                gap: 2dp;
+
+                Text {
+                    text: "CraftUI Vector Sketchpad";
+                    font_size: 16;
+                    font_weight: Bold;
+                    color: Theme.text_primary;
+                }
+
+                Container {
+                    background: Theme.surface_variant;
+                    border_radius: 8dp;
+                    padding_x: 8dp;
+                    padding_y: 2dp;
+
+                    Text {
+                        text: status_text;
+                        font_size: 11;
+                        font_weight: Medium;
+                        color: Theme.text_secondary;
+                    }
+                }
             }
         }
 
         Row {
-            gap: 12dp;
+            gap: 16dp;
             align: Center;
+
             Switch {
                 checked <=> eraser_mode;
                 label: "Eraser";
             }
+
             Slider {
-                width: 160dp;
+                width: 150dp;
                 value <=> brush_width;
                 min: 1.0;
                 max: 16.0;
                 label: "Width";
             }
+
             Button {
                 text: "Clear Canvas";
                 background: Theme.danger;
-                foreground: Theme.on_primary;
+                foreground: Theme.on_error;
+                border_radius: 8dp;
+                padding_x: 14dp;
+                padding_y: 8dp;
                 on_tap => { on_clear(); }
             }
         }
     }
 }
+

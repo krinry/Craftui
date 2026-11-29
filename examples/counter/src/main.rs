@@ -40,7 +40,6 @@ pub fn counter_screen(cx: Scope, tree: &mut WidgetTree, state: CounterAppState) 
         LayoutStyle::column()
             .with_size(pct(100), pct(100))
             .with_padding(Insets::all(32.0))
-            .with_gap(20.0)
             .with_align(Alignment::Center)
             .with_justify(Justify::Center),
     );
@@ -54,35 +53,108 @@ pub fn counter_screen(cx: Scope, tree: &mut WidgetTree, state: CounterAppState) 
         },
     );
 
+    let card = tree.column(cx);
+    tree.set_layout(
+        card,
+        LayoutStyle::column()
+            .with_size(px(360.0), auto())
+            .with_padding(Insets::all(28.0))
+            .with_gap(18.0)
+            .with_align(Alignment::Center),
+    );
+    tree.set_box_style(
+        card,
+        BoxStyle {
+            background: Some(ReactiveValue::Dynamic(std::rc::Rc::new(move || {
+                Brush::Solid(theme_sig.get().surface)
+            }))),
+            border: Some(Border {
+                width: 1.0,
+                color: Color::TRANSPARENT,
+                radius: CornerRadii::all(20.0),
+            }),
+            border_color: Some(ReactiveValue::Dynamic(std::rc::Rc::new(move || {
+                theme_sig.get().border
+            }))),
+            radius: CornerRadii::all(20.0),
+            ..BoxStyle::new()
+        },
+    );
+
     let title = tree.text(
         cx,
         "CraftUI Reactive Counter",
         ReactiveValue::Dynamic(std::rc::Rc::new(move || {
             TextStyle::default()
-                .with_size(28.0)
+                .with_size(22.0)
                 .with_weight(700.0)
                 .with_color(theme_sig.get().text_primary)
         })),
     );
+
+    let readout_box = tree.column(cx);
+    tree.set_layout(
+        readout_box,
+        LayoutStyle::column()
+            .with_size(pct(100), auto())
+            .with_padding(Insets::symmetric(16.0, 24.0))
+            .with_gap(4.0)
+            .with_align(Alignment::Center),
+    );
+    tree.set_box_style(
+        readout_box,
+        BoxStyle {
+            background: Some(ReactiveValue::Dynamic(std::rc::Rc::new(move || {
+                Brush::Solid(theme_sig.get().surface_variant)
+            }))),
+            border: Some(Border {
+                width: 1.0,
+                color: Color::TRANSPARENT,
+                radius: CornerRadii::all(16.0),
+            }),
+            border_color: Some(ReactiveValue::Dynamic(std::rc::Rc::new(move || {
+                theme_sig.get().border
+            }))),
+            radius: CornerRadii::all(16.0),
+            ..BoxStyle::new()
+        },
+    );
+
     let readout = tree.text(
         cx,
-        move || format!("Current Count: {}", count.get()),
+        move || format!("{}", count.get()),
         ReactiveValue::Dynamic(std::rc::Rc::new(move || {
             TextStyle::default()
-                .with_size(24.0)
-                .with_weight(600.0)
+                .with_size(52.0)
+                .with_weight(700.0)
                 .with_color(theme_sig.get().primary)
         })),
     );
+    let readout_sub = tree.text(
+        cx,
+        "Reactive State Signal",
+        ReactiveValue::Dynamic(std::rc::Rc::new(move || {
+            TextStyle::default()
+                .with_size(12.0)
+                .with_weight(500.0)
+                .with_color(theme_sig.get().text_secondary)
+        })),
+    );
+    tree.append_child(readout_box, readout);
+    tree.append_child(readout_box, readout_sub);
 
     let btn_row = tree.row(cx);
-    tree.set_layout(btn_row, LayoutStyle::row().with_gap(12.0));
+    tree.set_layout(
+        btn_row,
+        LayoutStyle::row()
+            .with_gap(10.0)
+            .with_justify(Justify::Center),
+    );
 
     let dec = tree.button(cx, "-1", move || count.update(|c| *c -= 1));
     let inc = tree.button(cx, "+1", move || count.update(|c| *c += 1));
     let reset = tree.button(cx, "Reset", move || count.set(0));
 
-    let _ = theme_idx;
     let theme_btn = tree.button(
         cx,
         move || theme_label(THEMES[theme_idx.get() % THEMES.len()]).to_string(),
@@ -96,10 +168,13 @@ pub fn counter_screen(cx: Scope, tree: &mut WidgetTree, state: CounterAppState) 
     tree.append_child(btn_row, dec);
     tree.append_child(btn_row, inc);
     tree.append_child(btn_row, reset);
-    tree.append_child(root, title);
-    tree.append_child(root, readout);
-    tree.append_child(root, btn_row);
-    tree.append_child(root, theme_btn);
+
+    tree.append_child(card, title);
+    tree.append_child(card, readout_box);
+    tree.append_child(card, btn_row);
+    tree.append_child(card, theme_btn);
+
+    tree.append_child(root, card);
     root
 }
 

@@ -17,11 +17,13 @@ export component CraftpadStudio {
             height: 100%;
             align: Stretch;
 
-            // 1. Top Navigation Bar (DartPad style)
+            // 1. Top Navigation Bar (DartPad / Studio style)
             Container {
-                height: 48px;
-                background: #121824;
-                padding_x: 16px;
+                height: 52px;
+                background: #0f172a;
+                border_width: 1px;
+                border_color: #1e293b;
+                padding_x: 20px;
                 padding_y: 8px;
 
                 Row {
@@ -33,33 +35,56 @@ export component CraftpadStudio {
                         align: Center;
 
                         // Brand Logo
-                        Text {
-                            text: "Craftpad";
-                            font_size: 18px;
-                            font_weight: 700.0;
-                            color: #38bdf8;
+                        Row {
+                            gap: 8px;
+                            align: Center;
+
+                            Container {
+                                background: #0284c7;
+                                border_radius: 8px;
+                                padding_x: 8px;
+                                padding_y: 4px;
+
+                                Text {
+                                    text: "CUI";
+                                    font_size: 11px;
+                                    font_weight: 800.0;
+                                    color: #ffffff;
+                                }
+                            }
+
+                            Text {
+                                text: "Craftpad Studio";
+                                font_size: 16px;
+                                font_weight: 700.0;
+                                color: #f8fafc;
+                            }
                         }
 
-                        // Beta Badge
+                        // Version Badge
                         Container {
-                            background: #ef4444;
-                            padding_x: 6px;
+                            background: #1e293b;
+                            border_radius: 6px;
+                            border_width: 1px;
+                            border_color: #334155;
+                            padding_x: 8px;
                             padding_y: 2px;
-                            border_radius: 3px;
+
                             Text {
-                                text: "BETA";
-                                font_size: 9px;
-                                font_weight: 700.0;
-                                color: #ffffff;
+                                text: "v0.1.0 BETA";
+                                font_size: 10px;
+                                font_weight: 600.0;
+                                color: #38bdf8;
                             }
                         }
 
                         Button {
                             text: "+ New";
-                            background: #1a2233;
+                            background: #1e293b;
                             foreground: #f8fafc;
-                            padding: 6px;
-                            border_radius: 4px;
+                            border_radius: 6px;
+                            padding_x: 10px;
+                            padding_y: 6px;
                             on_tap => {
                                 on_select_template("counter");
                             }
@@ -73,10 +98,11 @@ export component CraftpadStudio {
 
                         Button {
                             text: "Counter";
-                            background: #1a2233;
+                            background: #1e293b;
                             foreground: #e2e8f0;
-                            padding: 6px;
-                            border_radius: 4px;
+                            border_radius: 6px;
+                            padding_x: 10px;
+                            padding_y: 6px;
                             on_tap => {
                                 selected_template = "Flutter Counter";
                                 on_select_template("counter");
@@ -85,10 +111,11 @@ export component CraftpadStudio {
 
                         Button {
                             text: "Slint Dialog";
-                            background: #1a2233;
+                            background: #1e293b;
                             foreground: #e2e8f0;
-                            padding: 6px;
-                            border_radius: 4px;
+                            border_radius: 6px;
+                            padding_x: 10px;
+                            padding_y: 6px;
                             on_tap => {
                                 selected_template = "Slint Dialog";
                                 on_select_template("slint");
@@ -97,10 +124,11 @@ export component CraftpadStudio {
 
                         Button {
                             text: "Settings";
-                            background: #1a2233;
+                            background: #1e293b;
                             foreground: #e2e8f0;
-                            padding: 6px;
-                            border_radius: 4px;
+                            border_radius: 6px;
+                            padding_x: 10px;
+                            padding_y: 6px;
                             on_tap => {
                                 selected_template = "Settings";
                                 on_select_template("settings");
@@ -109,10 +137,11 @@ export component CraftpadStudio {
 
                         Button {
                             text: "⚡ Reload";
-                            background: #243047;
+                            background: #1e293b;
                             foreground: #38bdf8;
-                            padding: 6px;
-                            border_radius: 4px;
+                            border_radius: 6px;
+                            padding_x: 12px;
+                            padding_y: 6px;
                             on_tap => {
                                 on_reload();
                             }
@@ -122,8 +151,9 @@ export component CraftpadStudio {
                             text: "▷ Run";
                             background: #0284c7;
                             foreground: #ffffff;
-                            padding: 6px;
-                            border_radius: 4px;
+                            border_radius: 6px;
+                            padding_x: 16px;
+                            padding_y: 6px;
                             on_tap => {
                                 on_run();
                             }
@@ -345,36 +375,79 @@ export component CraftpadStudio {
                             width: 320px;
                             height: 520px;
                             background: #ffffff;
-                            border_radius: 28px;
+                            border_radius: 36px;
                             border_color: #1e293b;
-                            border_width: 6px;
+                            border_width: 8px;
 
                             Column {
                                 width: 100%;
                                 height: 100%;
                                 align: Stretch;
 
-                                // Light Purple AppBar (Flutter/DartPad style)
+                                // Phone Status & Dynamic Island
+                                Container {
+                                    height: 24px;
+                                    background: #0f172a;
+                                    padding_x: 14px;
+
+                                    Row {
+                                        width: 100%;
+                                        justify: SpaceBetween;
+                                        align: Center;
+
+                                        Text {
+                                            text: "9:41";
+                                            font_size: 9px;
+                                            font_weight: 700.0;
+                                            color: #f8fafc;
+                                        }
+
+                                        Container {
+                                            width: 56px;
+                                            height: 10px;
+                                            background: #020617;
+                                            border_radius: 5px;
+                                        }
+
+                                        Text {
+                                            text: "100%";
+                                            font_size: 9px;
+                                            font_weight: 600.0;
+                                            color: #94a3b8;
+                                        }
+                                    }
+                                }
+
+                                // Modern Flutter/Material 3 AppBar
                                 Container {
                                     height: 48px;
-                                    background: #e9d5ff;
+                                    background: #6366f1;
                                     padding_x: 16px;
                                     padding_y: 12px;
 
                                     Row {
                                         justify: SpaceBetween;
                                         align: Center;
+
                                         Text {
-                                            text: "Flutter Demo Home Page";
-                                            font_size: 15px;
+                                            text: "Flutter Demo Home";
+                                            font_size: 14px;
                                             font_weight: 700.0;
-                                            color: #1e1b4b;
+                                            color: #ffffff;
                                         }
-                                        Text {
-                                            text: "DEBUG";
-                                            font_size: 8px;
-                                            font_weight: 700.0;
-                                            color: #ef4444;
+
+                                        Container {
+                                            background: #ef4444;
+                                            border_radius: 3px;
+                                            padding_x: 4px;
+                                            padding_y: 1px;
+
+                                            Text {
+                                                text: "DEBUG";
+                                                font_size: 8px;
+                                                font_weight: 800.0;
+                                                color: #ffffff;
+                                            }
                                         }
                                     }
                                 }
@@ -384,19 +457,28 @@ export component CraftpadStudio {
                                     flex_grow: 1.0;
                                     align: Center;
                                     justify: Center;
-                                    gap: 8px;
+                                    gap: 12px;
 
                                     Text {
-                                        text: "You have pushed the button this many times:";
-                                        font_size: 12px;
+                                        text: "Button tap counter:";
+                                        font_size: 13px;
                                         color: #64748b;
                                     }
 
-                                    Text {
-                                        text: demo_count;
-                                        font_size: 36px;
-                                        font_weight: 700.0;
-                                        color: #1e293b;
+                                    Container {
+                                        background: #f1f5f9;
+                                        border_radius: 16px;
+                                        border_width: 1px;
+                                        border_color: #e2e8f0;
+                                        padding_x: 24px;
+                                        padding_y: 8px;
+
+                                        Text {
+                                            text: demo_count;
+                                            font_size: 40px;
+                                            font_weight: 800.0;
+                                            color: #4f46e5;
+                                        }
                                     }
                                 }
 
@@ -407,11 +489,12 @@ export component CraftpadStudio {
 
                                     Button {
                                         text: "+";
-                                        background: #e9d5ff;
-                                        foreground: #4c1d95;
+                                        background: #6366f1;
+                                        foreground: #ffffff;
                                         font_size: 20px;
-                                        border_radius: 14px;
-                                        padding: 12px;
+                                        border_radius: 16px;
+                                        padding_x: 16px;
+                                        padding_y: 12px;
                                         on_tap => {
                                             demo_count += 1;
                                         }

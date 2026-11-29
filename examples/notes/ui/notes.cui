@@ -96,20 +96,38 @@ export component NotesScreen {
                         align: Center;
                         justify: SpaceBetween;
 
-                        Column {
-                            gap: 2dp;
+                        Row {
+                            gap: 10dp;
+                            align: Center;
 
-                            Text {
-                                text: "Notes";
-                                font_size: 26;
-                                font_weight: Bold;
-                                color: Theme.text_primary;
+                            Container {
+                                background: Theme.primary_container;
+                                border_radius: 10dp;
+                                padding_x: 8dp;
+                                padding_y: 8dp;
+
+                                Icon {
+                                    svg: "note";
+                                    size: 18;
+                                    color: Theme.primary;
+                                }
                             }
-                            Text {
-                                id: "summary_label";
-                                text: summary_text;
-                                font_size: 13;
-                                color: Theme.text_secondary;
+
+                            Column {
+                                gap: 2dp;
+
+                                Text {
+                                    text: "Notes";
+                                    font_size: 22;
+                                    font_weight: Bold;
+                                    color: Theme.text_primary;
+                                }
+                                Text {
+                                    id: "summary_label";
+                                    text: summary_text;
+                                    font_size: 12;
+                                    color: Theme.text_secondary;
+                                }
                             }
                         }
 
@@ -120,23 +138,23 @@ export component NotesScreen {
                             Button {
                                 id: "theme_button";
                                 text: theme_icon;
-                                font_size: 18;
+                                font_size: 16;
                                 background: Theme.surface_variant;
                                 foreground: Theme.text_primary;
-                                border_radius: 20dp;
-                                padding_x: 11dp;
-                                padding_y: 9dp;
+                                border_radius: 18dp;
+                                padding_x: 12dp;
+                                padding_y: 8dp;
                                 on_tap => { on_toggle_theme(); }
                             }
                             Button {
                                 id: "new_note_button";
                                 text: "plus";
-                                font_size: 18;
+                                font_size: 16;
                                 background: Theme.primary;
                                 foreground: Theme.on_primary;
-                                border_radius: 20dp;
-                                padding_x: 11dp;
-                                padding_y: 9dp;
+                                border_radius: 18dp;
+                                padding_x: 12dp;
+                                padding_y: 8dp;
                                 on_tap => { on_new_note(); }
                             }
                         }
@@ -163,13 +181,20 @@ export component NotesScreen {
                         flex_grow: 1.0;
                         align: Center;
                         justify: Center;
-                        gap: 8dp;
+                        gap: 12dp;
                         padding: 24dp;
 
-                        Icon {
-                            svg: "note";
-                            size: 32;
-                            color: Theme.text_secondary;
+                        Container {
+                            background: Theme.surface_variant;
+                            border_radius: 24dp;
+                            padding_x: 16dp;
+                            padding_y: 16dp;
+
+                            Icon {
+                                svg: "note";
+                                size: 32;
+                                color: Theme.text_secondary;
+                            }
                         }
                         Text {
                             text: empty_title;
@@ -194,6 +219,8 @@ export component NotesScreen {
                             for note, idx in notes : Column {
                                 width: 100%;
                                 background: note.selected ? Theme.primary_container : Theme.surface_variant;
+                                border_width: 1;
+                                border_color: note.selected ? Theme.primary : Theme.border;
                                 border_radius: 12dp;
                                 padding_x: 14dp;
                                 padding_y: 12dp;
@@ -248,13 +275,29 @@ export component NotesScreen {
                             width: 100%;
                             align: Center;
                             justify: SpaceBetween;
+                            background: Theme.surface;
+                            border_width: 1;
+                            border_color: Theme.danger;
+                            border_radius: 12dp;
+                            padding_x: 14dp;
+                            padding_y: 8dp;
                             gap: 8dp;
 
-                            Text {
-                                text: "Delete this note?";
-                                font_size: 15;
-                                font_weight: SemiBold;
-                                color: Theme.text_primary;
+                            Row {
+                                gap: 8dp;
+                                align: Center;
+
+                                Icon {
+                                    svg: "warning";
+                                    size: 18;
+                                    color: Theme.danger;
+                                }
+                                Text {
+                                    text: "Delete this note?";
+                                    font_size: 14;
+                                    font_weight: SemiBold;
+                                    color: Theme.text_primary;
+                                }
                             }
 
                             Row {
@@ -266,7 +309,9 @@ export component NotesScreen {
                                     text: "Cancel";
                                     background: Theme.surface_variant;
                                     foreground: Theme.text_primary;
-                                    border_radius: 10dp;
+                                    border_radius: 8dp;
+                                    padding_x: 12dp;
+                                    padding_y: 6dp;
                                     on_tap => { confirm_delete = false; }
                                 }
                                 Button {
@@ -274,7 +319,9 @@ export component NotesScreen {
                                     text: "Delete";
                                     background: Theme.danger;
                                     foreground: Theme.on_error;
-                                    border_radius: 10dp;
+                                    border_radius: 8dp;
+                                    padding_x: 12dp;
+                                    padding_y: 6dp;
                                     on_tap => { on_delete_note(); }
                                 }
                             }
@@ -283,6 +330,12 @@ export component NotesScreen {
                             width: 100%;
                             align: Center;
                             justify: SpaceBetween;
+                            background: Theme.surface;
+                            border_width: 1;
+                            border_color: Theme.border;
+                            border_radius: 12dp;
+                            padding_x: 12dp;
+                            padding_y: 8dp;
                             gap: 8dp;
 
                             Row {
@@ -292,20 +345,28 @@ export component NotesScreen {
                                 if show_back : Button {
                                     id: "back_button";
                                     text: "chevron_left";
-                                    font_size: 18;
+                                    font_size: 16;
                                     background: Theme.surface_variant;
                                     foreground: Theme.text_primary;
-                                    border_radius: 20dp;
-                                    padding_x: 11dp;
-                                    padding_y: 9dp;
+                                    border_radius: 16dp;
+                                    padding_x: 10dp;
+                                    padding_y: 6dp;
                                     on_tap => { on_close_editor(); }
                                 }
 
-                                Text {
-                                    id: "editor_status_label";
-                                    text: editor_status;
-                                    font_size: 12;
-                                    color: Theme.text_secondary;
+                                Container {
+                                    background: Theme.surface_variant;
+                                    border_radius: 8dp;
+                                    padding_x: 8dp;
+                                    padding_y: 4dp;
+
+                                    Text {
+                                        id: "editor_status_label";
+                                        text: editor_status;
+                                        font_size: 11;
+                                        font_weight: Medium;
+                                        color: Theme.text_secondary;
+                                    }
                                 }
                             }
 
@@ -318,18 +379,20 @@ export component NotesScreen {
                                     text: pin_label;
                                     background: Theme.surface_variant;
                                     foreground: Theme.text_primary;
-                                    border_radius: 10dp;
+                                    border_radius: 8dp;
+                                    padding_x: 12dp;
+                                    padding_y: 6dp;
                                     on_tap => { on_toggle_pin(); }
                                 }
                                 Button {
                                     id: "delete_button";
                                     text: "trash";
-                                    font_size: 18;
+                                    font_size: 16;
                                     background: Theme.surface_variant;
                                     foreground: Theme.danger;
-                                    border_radius: 20dp;
-                                    padding_x: 11dp;
-                                    padding_y: 9dp;
+                                    border_radius: 16dp;
+                                    padding_x: 10dp;
+                                    padding_y: 6dp;
                                     on_tap => { confirm_delete = true; }
                                 }
                             }
@@ -339,7 +402,7 @@ export component NotesScreen {
                             id: "title_input";
                             width: 100%;
                             placeholder: "Title";
-                            font_size: 20;
+                            font_size: 22;
                             font_weight: SemiBold;
                             value <=> draft_title;
                         }
@@ -358,12 +421,19 @@ export component NotesScreen {
                         flex_grow: 1.0;
                         align: Center;
                         justify: Center;
-                        gap: 8dp;
+                        gap: 12dp;
 
-                        Icon {
-                            svg: "edit";
-                            size: 32;
-                            color: Theme.text_secondary;
+                        Container {
+                            background: Theme.surface_variant;
+                            border_radius: 28dp;
+                            padding_x: 18dp;
+                            padding_y: 18dp;
+
+                            Icon {
+                                svg: "edit";
+                                size: 36;
+                                color: Theme.text_secondary;
+                            }
                         }
                         Text {
                             text: "Select a note, or tap + to start a new one";

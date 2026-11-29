@@ -1,33 +1,119 @@
 export component CounterCard {
     in-out property <int> count: 0;
 
-    Column {
-        width: 100%;
-        height: 100%;
-        background: Theme.background;
-        padding: 24dp;
-        gap: 12dp;
+    SafeArea {
+        Column {
+            width: 100%;
+            height: 100%;
+            background: Theme.background;
+            padding: 32dp;
+            align: Center;
+            justify: Center;
 
-        Text {
-            text: "AOT .cui Counter Card";
-            font_size: 20;
-            color: Theme.text_primary;
-        }
-        Text {
-            text: count;
-            font_size: 28;
-            color: Theme.primary;
-        }
-        Row {
-            gap: 10dp;
-            Button {
-                text: "+1";
-                background: Theme.primary;
-                on_tap => { count = count + 1; }
-            }
-            Button {
-                text: "Reset";
-                on_tap => { count = 0; }
+            Container {
+                width: 360dp;
+                background: Theme.surface;
+                border_radius: 20dp;
+                border_width: 1;
+                border_color: Theme.border;
+                padding: 28dp;
+
+                Column {
+                    gap: 20dp;
+                    align: Center;
+
+                    Row {
+                        width: 100%;
+                        justify: SpaceBetween;
+                        align: Center;
+
+                        Row {
+                            gap: 8dp;
+                            align: Center;
+
+                            Icon {
+                                svg: "star";
+                                size: 18;
+                                color: Theme.primary;
+                            }
+                            Text {
+                                text: "Reactive Counter";
+                                font_size: 18;
+                                font_weight: Bold;
+                                color: Theme.text_primary;
+                            }
+                        }
+
+                        Badge {
+                            label: "Live Signal";
+                            background: Theme.surface_variant;
+                            color: Theme.primary;
+                        }
+                    }
+
+                    Container {
+                        width: 100%;
+                        background: Theme.surface_variant;
+                        border_radius: 16dp;
+                        border_width: 1;
+                        border_color: Theme.border;
+                        padding_y: 20dp;
+
+                        Column {
+                            align: Center;
+                            gap: 4dp;
+
+                            Text {
+                                text: count;
+                                font_size: 52;
+                                font_weight: Bold;
+                                color: Theme.primary;
+                            }
+                            Text {
+                                text: "Current Value";
+                                font_size: 12;
+                                font_weight: Medium;
+                                color: Theme.text_secondary;
+                            }
+                        }
+                    }
+
+                    Row {
+                        width: 100%;
+                        gap: 12dp;
+                        justify: Center;
+
+                        Button {
+                            text: "- Decrement";
+                            background: Theme.surface_variant;
+                            foreground: Theme.text_primary;
+                            padding_x: 14dp;
+                            padding_y: 10dp;
+                            border_radius: 8dp;
+                            on_tap => { count = count - 1; }
+                        }
+
+                        Button {
+                            text: "+ Increment";
+                            background: Theme.primary;
+                            foreground: Theme.on_primary;
+                            padding_x: 18dp;
+                            padding_y: 10dp;
+                            border_radius: 8dp;
+                            on_tap => { count = count + 1; }
+                        }
+                    }
+
+                    Button {
+                        text: "Reset Counter";
+                        background: Theme.surface;
+                        foreground: Theme.danger;
+                        padding_x: 16dp;
+                        padding_y: 8dp;
+                        border_radius: 8dp;
+                        on_tap => { count = 0; }
+                    }
+                }
             }
         }
     }
