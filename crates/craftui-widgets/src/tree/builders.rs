@@ -1655,6 +1655,25 @@ impl WidgetTree {
         id
     }
 
+    /// Mount a hardware/software custom fragment shader surface rendering user-provided WGSL or uniforms.
+    pub fn custom_shader(
+        &mut self,
+        scope: Scope,
+        shader_id: craftui_render::ShaderId,
+        uniforms: impl Into<Vec<u8>>,
+        layout: LayoutStyle,
+    ) -> NodeId {
+        self.spawn_node(
+            "CustomShader",
+            WidgetKind::CustomShader {
+                shader_id,
+                uniforms: uniforms.into(),
+            },
+            layout,
+            scope,
+        )
+    }
+
     /// Mount any custom user-defined widget implementing [`CustomWidget`].
     pub fn custom_widget<W: CustomWidget + 'static>(
         &mut self,

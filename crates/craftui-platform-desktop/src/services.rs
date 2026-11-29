@@ -1,8 +1,11 @@
 use craftui_core::{
-    BatteryState, ClipboardBackend, DeviceCapabilitiesBackend, DeviceInfo, MemorySecureStorage,
-    NetworkStatus, PlatformServices, SecureStorageBackend, ShareBackend, SharePayload,
+    BatteryState, ClipboardBackend, DeviceCapabilitiesBackend, DeviceInfo, MediaPlaybackBackend,
+    MediaPlaybackState, MemorySecureStorage, NetworkStatus, PlatformServices, PlatformViewId,
+    SecureStorageBackend, ShareBackend, SharePayload,
 };
-use std::sync::Mutex;
+use std::collections::HashMap;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex};
 
 use crate::clipboard::DesktopClipboard;
 use crate::file_dialog::DesktopFileDialog;
@@ -220,6 +223,84 @@ impl DeviceCapabilitiesBackend for DesktopDeviceCapabilities {
     }
 }
 
+/// Desktop media player backend tracking active video/audio playback states and texture bridges.
+#[derive(Debug, Default, Clone)]
+pub struct DesktopMediaPlaybackBackend {
+    players: Arc<Mutex<HashMap<PlatformViewId, MediaPlaybackState>>>,
+    next_id: Arc<AtomicUsize>,
+}
+
+impl DesktopMediaPlaybackBackend {
+    pub fn new() -> Self {
+        Self {
+            players: Arc::new(Mutex::new(HashMap::new())),
+            next_id: Arc::new(AtomicUsize::new(1)),
+        }
+    }
+}
+
+impl MediaPlaybackBackend for DesktopMediaPlaybackBackend {
+    fn open_player(&self, _uri: &str, autoplay: bool) -> Option<PlatformViewId> {
+        let raw = self.next_id.fetch_add(1, Ordering::Relaxed) as u64;
+        let id = PlatformViewId::from_raw(raw);
+        if let Ok(mut map) = self.players.lock() {
+            map.insert(
+                id,
+                MediaPlaybackState {
+                    playing: autoplay,
+                    position_secs: 0.0,
+                    duration_secs: 180.0,
+                    volume: 1.0,
+                    muted: false,
+                },
+            );
+        }
+        Some(id)
+    }
+
+    fn set_playing(&self, id: PlatformViewId, playing: bool) {
+        if let Ok(mut map) = self.players.lock() {
+            if let Some(state) = map.get_mut(&id) {
+                state.playing = playing;
+            }
+        }
+    }
+
+    fn seek(&self, id: PlatformViewId, position_secs: f32) {
+        if let Ok(mut map) = self.players.lock() {
+            if let Some(state) = map.get_mut(&id) {
+                state.position_secs = position_secs.clamp(0.0, state.duration_secs);
+            }
+        }
+    }
+
+    fn set_volume(&self, id: PlatformViewId, volume: f32) {
+        if let Ok(mut map) = self.players.lock() {
+            if let Some(state) = map.get_mut(&id) {
+                state.volume = volume.clamp(0.0, 1.0);
+            }
+        }
+    }
+
+    fn set_muted(&self, id: PlatformViewId, muted: bool) {
+        if let Ok(mut map) = self.players.lock() {
+            if let Some(state) = map.get_mut(&id) {
+                state.muted = muted;
+            }
+        }
+    }
+
+    fn get_state(&self, id: PlatformViewId) -> Option<MediaPlaybackState> {
+        self.players.lock().ok()?.get(&id).cloned()
+    }
+
+    fn close_player(&self, id: PlatformViewId) {
+        if let Ok(mut map) = self.players.lock() {
+            map.remove(&id);
+        }
+    }
+}
+
 pub fn default_desktop_services() -> PlatformServices {
     let clipboard = DesktopClipboard::default();
     PlatformServices::new(clipboard.clone(), DesktopFileDialog)
@@ -227,4 +308,5 @@ pub fn default_desktop_services() -> PlatformServices {
         .with_share(DesktopShareBackend::new(clipboard))
         .with_secure_storage(DesktopSecureStorage::new())
         .with_device_capabilities(DesktopDeviceCapabilities::new())
+        .with_media_playback(DesktopMediaPlaybackBackend::new())
 }

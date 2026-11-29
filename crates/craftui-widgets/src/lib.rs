@@ -17,7 +17,10 @@ pub use anim::{
 pub use form::{FieldValidator, FormGroup, ValidationRule};
 pub use gesture::{GestureArena, RecognizedGesture, ScrollPhysics, VelocityTracker};
 pub use inspector::InspectorState;
-pub use media_editor::{MediaController, MediaKind, RichEditorController, StyledSpanRange};
+pub use media_editor::{
+    FormattedClipboard, MediaController, MediaKind, RichEditorController, RichUndoSnapshot,
+    StyledSpanRange, media_control_rects, rich_editor_layout,
+};
 pub use router::{Router, RouterTransition};
 pub use toast::{ToastItem, ToastManager, ToastSeverity};
 pub use tree::{TreeUiSnapshot, VirtualItemFactory, WidgetNode, WidgetTree};

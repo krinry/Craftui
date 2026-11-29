@@ -322,6 +322,7 @@ pub struct WidgetTree {
     pub metrics: WindowMetrics,
     pub(crate) last_layout_metrics: Option<WindowMetrics>,
     pub clipboard_text: String,
+    pub rich_clipboard: Option<crate::media_editor::FormattedClipboard>,
     virtual_hosts: SecondaryMap<NodeId, VirtualListHost>,
     dynamic_hosts: SecondaryMap<NodeId, DynamicSlotSync>,
     dynamic_prop_updaters: SecondaryMap<NodeId, Vec<DynamicPropUpdater>>,
@@ -376,6 +377,7 @@ impl WidgetTree {
             metrics: WindowMetrics::default(),
             last_layout_metrics: None,
             clipboard_text: String::new(),
+            rich_clipboard: None,
             virtual_hosts: SecondaryMap::new(),
             dynamic_hosts: SecondaryMap::new(),
             dynamic_prop_updaters: SecondaryMap::new(),
@@ -541,6 +543,11 @@ impl WidgetTree {
             .get(id)
             .copied()
             .filter(|nid| self.nodes.contains_key(*nid))
+    }
+
+    /// Access a mounted node by its [`NodeId`].
+    pub fn node(&self, id: NodeId) -> Option<&WidgetNode> {
+        self.nodes.get(id)
     }
 
     pub fn spawn_node(
@@ -1443,7 +1450,7 @@ impl WidgetTree {
         }
     }
 
-    pub(crate) fn node_visual_rect(&self, id: NodeId) -> Rect {
+    pub fn node_visual_rect(&self, id: NodeId) -> Rect {
         let mut off = Point::ZERO;
         let mut cur = self.nodes.get(id).and_then(|n| n.parent);
         while let Some(pid) = cur {

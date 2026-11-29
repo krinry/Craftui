@@ -82,6 +82,11 @@ pub enum PaintCommand {
         id: PlatformViewId,
         rect: Rect,
     },
+    CustomShader {
+        rect: Rect,
+        shader_id: crate::shader::ShaderId,
+        uniforms: Vec<u8>,
+    },
 }
 
 #[cfg(any(
@@ -271,6 +276,19 @@ impl PaintScene {
             text: text.into(),
             style,
             max_width,
+        });
+    }
+
+    pub fn draw_custom_shader(
+        &mut self,
+        rect: Rect,
+        shader_id: crate::shader::ShaderId,
+        uniforms: impl Into<Vec<u8>>,
+    ) {
+        self.commands.push(PaintCommand::CustomShader {
+            rect,
+            shader_id,
+            uniforms: uniforms.into(),
         });
     }
 }

@@ -112,20 +112,20 @@ pub mod prelude {
         tick_timers, tick_timers_at, untrack,
     };
     pub use craftui_render::{
-        BackendKind, PaintCommand, PaintScene, PixelBufferHandle, TextureHandle, TextureRegistry,
-        kurbo, render_scene_to_rgba,
+        BackendKind, CustomShaderDescriptor, PaintCommand, PaintScene, PixelBufferHandle, ShaderId,
+        ShaderRegistry, TextureHandle, TextureRegistry, kurbo, render_scene_to_rgba,
     };
     pub use craftui_text::{
         RichText, TextAlign, TextEditorState, TextOverflow, TextSpan, TextStyle,
     };
     pub use craftui_widgets::{
         AnimatableProp, AnimatedColor, AnimatedFloat, BoolCallback, BoxStyle, CanvasPaintFn,
-        CanvasPointerFn, CustomWidget, Easing, FloatCallback, GestureArena, HoverCallback,
-        IndexCallback, InspectorState, MediaController, MediaKind, PinchRotateCallback,
-        ReactiveValue, RecognizedGesture, RichEditorController, Router, RouterTransition,
-        ScrollPhysics, Spring, StyledSpanRange, TapHandler, TextCallback, ToastDismissCallback,
-        ToastItem, ToastManager, ToastSeverity, TransitionCurve, Tween, View, ViewFn,
-        VirtualItemFactory, WidgetKind, WidgetTree,
+        CanvasPointerFn, CustomWidget, Easing, FloatCallback, FormattedClipboard, GestureArena,
+        HoverCallback, IndexCallback, InspectorState, MediaController, MediaKind,
+        PinchRotateCallback, ReactiveValue, RecognizedGesture, RichEditorController,
+        RichUndoSnapshot, Router, RouterTransition, ScrollPhysics, Spring, StyledSpanRange,
+        TapHandler, TextCallback, ToastDismissCallback, ToastItem, ToastManager, ToastSeverity,
+        TransitionCurve, Tween, View, ViewFn, VirtualItemFactory, WidgetKind, WidgetTree,
     };
 
     #[cfg(all(feature = "desktop", feature = "hot-reload"))]

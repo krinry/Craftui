@@ -1318,6 +1318,136 @@ impl<T: DeviceCapabilitiesBackend + ?Sized> DeviceCapabilitiesBackend for Arc<T>
     }
 }
 
+/// Playback state reported by a platform media player backend.
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+pub struct MediaPlaybackState {
+    pub playing: bool,
+    pub position_secs: f32,
+    pub duration_secs: f32,
+    pub volume: f32,
+    pub muted: bool,
+}
+
+/// Abstract platform media player bridge interface.
+pub trait MediaPlaybackBackend: Send + Sync {
+    /// Create or attach a media player for the given URI, returning its associated `PlatformViewId`.
+    fn open_player(&self, uri: &str, autoplay: bool) -> Option<crate::PlatformViewId>;
+    /// Issue transport command (play/pause).
+    fn set_playing(&self, id: crate::PlatformViewId, playing: bool);
+    /// Seek to position in seconds.
+    fn seek(&self, id: crate::PlatformViewId, position_secs: f32);
+    /// Set volume `[0.0, 1.0]`.
+    fn set_volume(&self, id: crate::PlatformViewId, volume: f32);
+    /// Set mute status.
+    fn set_muted(&self, id: crate::PlatformViewId, muted: bool);
+    /// Query current playback state.
+    fn get_state(&self, id: crate::PlatformViewId) -> Option<MediaPlaybackState>;
+    /// Release player resources.
+    fn close_player(&self, id: crate::PlatformViewId);
+}
+
+impl<T: MediaPlaybackBackend + ?Sized> MediaPlaybackBackend for Arc<T> {
+    fn open_player(&self, uri: &str, autoplay: bool) -> Option<crate::PlatformViewId> {
+        (**self).open_player(uri, autoplay)
+    }
+    fn set_playing(&self, id: crate::PlatformViewId, playing: bool) {
+        (**self).set_playing(id, playing);
+    }
+    fn seek(&self, id: crate::PlatformViewId, position_secs: f32) {
+        (**self).seek(id, position_secs);
+    }
+    fn set_volume(&self, id: crate::PlatformViewId, volume: f32) {
+        (**self).set_volume(id, volume);
+    }
+    fn set_muted(&self, id: crate::PlatformViewId, muted: bool) {
+        (**self).set_muted(id, muted);
+    }
+    fn get_state(&self, id: crate::PlatformViewId) -> Option<MediaPlaybackState> {
+        (**self).get_state(id)
+    }
+    fn close_player(&self, id: crate::PlatformViewId) {
+        (**self).close_player(id);
+    }
+}
+
+/// Default in-memory / software mock media backend.
+#[derive(Debug, Default)]
+pub struct MockMediaPlaybackBackend {
+    players: Arc<Mutex<HashMap<crate::PlatformViewId, MediaPlaybackState>>>,
+    next_id: Arc<AtomicUsize>,
+}
+
+impl MockMediaPlaybackBackend {
+    pub fn new() -> Self {
+        Self {
+            players: Arc::new(Mutex::new(HashMap::new())),
+            next_id: Arc::new(AtomicUsize::new(1)),
+        }
+    }
+}
+
+impl MediaPlaybackBackend for MockMediaPlaybackBackend {
+    fn open_player(&self, _uri: &str, autoplay: bool) -> Option<crate::PlatformViewId> {
+        let raw = self.next_id.fetch_add(1, Ordering::Relaxed) as u64;
+        let id = crate::PlatformViewId::from_raw(raw);
+        if let Ok(mut map) = self.players.lock() {
+            map.insert(
+                id,
+                MediaPlaybackState {
+                    playing: autoplay,
+                    position_secs: 0.0,
+                    duration_secs: 120.0,
+                    volume: 1.0,
+                    muted: false,
+                },
+            );
+        }
+        Some(id)
+    }
+
+    fn set_playing(&self, id: crate::PlatformViewId, playing: bool) {
+        if let Ok(mut map) = self.players.lock() {
+            if let Some(state) = map.get_mut(&id) {
+                state.playing = playing;
+            }
+        }
+    }
+
+    fn seek(&self, id: crate::PlatformViewId, position_secs: f32) {
+        if let Ok(mut map) = self.players.lock() {
+            if let Some(state) = map.get_mut(&id) {
+                state.position_secs = position_secs.clamp(0.0, state.duration_secs);
+            }
+        }
+    }
+
+    fn set_volume(&self, id: crate::PlatformViewId, volume: f32) {
+        if let Ok(mut map) = self.players.lock() {
+            if let Some(state) = map.get_mut(&id) {
+                state.volume = volume.clamp(0.0, 1.0);
+            }
+        }
+    }
+
+    fn set_muted(&self, id: crate::PlatformViewId, muted: bool) {
+        if let Ok(mut map) = self.players.lock() {
+            if let Some(state) = map.get_mut(&id) {
+                state.muted = muted;
+            }
+        }
+    }
+
+    fn get_state(&self, id: crate::PlatformViewId) -> Option<MediaPlaybackState> {
+        self.players.lock().ok()?.get(&id).cloned()
+    }
+
+    fn close_player(&self, id: crate::PlatformViewId) {
+        if let Ok(mut map) = self.players.lock() {
+            map.remove(&id);
+        }
+    }
+}
+
 /// Bundle of OS/platform service backends shared via reactive context or `WidgetTree`.
 #[derive(Clone)]
 pub struct PlatformServices {
@@ -1328,6 +1458,7 @@ pub struct PlatformServices {
     share: Arc<dyn ShareBackend>,
     secure_storage: Arc<dyn SecureStorageBackend>,
     device_capabilities: Arc<dyn DeviceCapabilitiesBackend>,
+    media_playback: Arc<dyn MediaPlaybackBackend>,
     plugins: crate::PluginRegistry,
 }
 
@@ -1353,6 +1484,7 @@ impl PlatformServices {
             share: Arc::new(NoopShare),
             secure_storage: Arc::new(MemorySecureStorage::default()),
             device_capabilities: Arc::new(MockDeviceCapabilities::default()),
+            media_playback: Arc::new(MockMediaPlaybackBackend::new()),
             plugins: crate::PluginRegistry::new(),
         }
     }
@@ -1369,6 +1501,7 @@ impl PlatformServices {
             share: Arc::new(NoopShare),
             secure_storage: Arc::new(MemorySecureStorage::default()),
             device_capabilities: Arc::new(MockDeviceCapabilities::default()),
+            media_playback: Arc::new(MockMediaPlaybackBackend::new()),
             plugins: crate::PluginRegistry::new(),
         }
     }
@@ -1412,6 +1545,18 @@ impl PlatformServices {
     ) -> Self {
         self.device_capabilities = Arc::new(device_capabilities);
         self
+    }
+
+    pub fn with_media_playback(
+        mut self,
+        media_playback: impl MediaPlaybackBackend + 'static,
+    ) -> Self {
+        self.media_playback = Arc::new(media_playback);
+        self
+    }
+
+    pub fn media_playback(&self) -> Arc<dyn MediaPlaybackBackend> {
+        self.media_playback.clone()
     }
 
     pub fn with_plugins(mut self, plugins: crate::PluginRegistry) -> Self {

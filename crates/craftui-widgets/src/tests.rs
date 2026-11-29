@@ -2934,6 +2934,47 @@ fn rtl_locale_adaptive_presets_media_player_and_rich_editor_work() {
     assert!(rich_ctrl.get_untracked().editor.text.contains("Bold!"));
     assert!(rich_ctrl.get_untracked().active_bold);
 
+    // Test keyboard copy/paste & undo/redo for RichTextEditor
+    let ctrl_mod = Modifiers {
+        ctrl: true,
+        ..Modifiers::default()
+    };
+    // Ctrl+A (Select All)
+    tree.handle_event(&UiEvent::Key(KeyEvent {
+        code: KeyCode::Character("a".into()),
+        modifiers: ctrl_mod,
+        pressed: true,
+        repeat: false,
+        text: None,
+    }));
+    // Ctrl+C (Copy rich snippet)
+    tree.handle_event(&UiEvent::Key(KeyEvent {
+        code: KeyCode::Character("c".into()),
+        modifiers: ctrl_mod,
+        pressed: true,
+        repeat: false,
+        text: None,
+    }));
+    assert!(tree.rich_clipboard.is_some());
+    // Ctrl+Z (Undo IME Commit)
+    tree.handle_event(&UiEvent::Key(KeyEvent {
+        code: KeyCode::Character("z".into()),
+        modifiers: ctrl_mod,
+        pressed: true,
+        repeat: false,
+        text: None,
+    }));
+    assert!(!rich_ctrl.get_untracked().editor.text.contains("Bold!"));
+    // Ctrl+Y (Redo IME Commit)
+    tree.handle_event(&UiEvent::Key(KeyEvent {
+        code: KeyCode::Character("y".into()),
+        modifiers: ctrl_mod,
+        pressed: true,
+        repeat: false,
+        text: None,
+    }));
+    assert!(rich_ctrl.get_untracked().editor.text.contains("Bold!"));
+
     let mut scene = PaintScene::new();
     tree.paint(&mut scene);
     assert!(
@@ -3154,4 +3195,34 @@ fn adaptive_widget_chrome_varies_geometry_across_design_systems() {
     assert_eq!(m3_w, 44.0);
     assert_eq!(cup_w, 48.0);
     assert_eq!(win_w, 40.0);
+}
+
+#[test]
+fn custom_shader_node_builds_and_paints_in_scene() {
+    reset_runtime();
+    let cx = Scope::root();
+    let mut tree = WidgetTree::new(cx);
+    let sid = craftui_render::ShaderId::from_raw(42);
+    let shader_node = tree.custom_shader(
+        cx,
+        sid,
+        vec![0u8, 255, 128, 255],
+        LayoutStyle::default().with_size(Length::Px(120.0), Length::Px(80.0)),
+    );
+    tree.set_root(shader_node);
+    tree.layout(WindowMetrics {
+        logical_size: Size::new(400.0, 300.0),
+        ..Default::default()
+    });
+    let mut scene = PaintScene::new();
+    tree.paint(&mut scene);
+    let found = scene.commands.iter().any(|c| match c {
+        craftui_render::PaintCommand::CustomShader {
+            shader_id,
+            uniforms,
+            ..
+        } => *shader_id == sid && uniforms == &[0u8, 255, 128, 255],
+        _ => false,
+    });
+    assert!(found, "WidgetTree must paint CustomShader command");
 }

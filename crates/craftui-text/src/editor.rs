@@ -319,7 +319,7 @@ impl TextEditorState {
         }
     }
 
-    fn clamp_boundary(&self, idx: usize) -> usize {
+    pub fn clamp_boundary(&self, idx: usize) -> usize {
         let mut i = idx.min(self.text.len());
         while i > 0 && !self.text.is_char_boundary(i) {
             i -= 1;

@@ -458,6 +458,13 @@ mod vello_cpu_impl {
                         self.ctx.fill_rect(&r);
                         self.ctx.pop_layer();
                     }
+                    PaintCommand::CustomShader { rect, uniforms, .. } => {
+                        let color = unpack_shader_uniform_color(uniforms);
+                        self.ctx.set_transform(eff_xform);
+                        self.ctx.reset_paint_transform();
+                        self.ctx.set_paint(color.to_peniko());
+                        self.ctx.fill_rect(&rect.to_kurbo());
+                    }
                 }
             }
 
@@ -976,6 +983,22 @@ mod tiny_skia_impl {
                             );
                         }
                     }
+                    PaintCommand::CustomShader { rect, uniforms, .. } => {
+                        if let Some(path) = rounded_rect_to_tiny_path(*rect, CornerRadii::ZERO) {
+                            let color = unpack_shader_uniform_color(uniforms);
+                            let mut paint = tiny_skia::Paint::default();
+                            paint.set_color_rgba8(color.r, color.g, color.b, color.a);
+                            paint.anti_alias = true;
+                            let dst = active_pixmap_mut(&mut root_pixmap, &mut layer_stack);
+                            dst.fill_path(
+                                &path,
+                                &paint,
+                                tiny_skia::FillRule::Winding,
+                                transform,
+                                clip_stack.last(),
+                            );
+                        }
+                    }
                 }
             }
 
@@ -1438,6 +1461,11 @@ pub(crate) fn render_minimal_software_rgba(
                     }
                 }
             }
+            PaintCommand::CustomShader { rect, uniforms, .. } => {
+                let color = unpack_shader_uniform_color(uniforms);
+                let b = xf.transform_rect_bounds(*rect);
+                fill_span_rgba(&mut out, w, h, b, sf, color);
+            }
             PaintCommand::PushTransform { transform } => xform_stack.push(xf * *transform),
             PaintCommand::PopTransform if xform_stack.len() > 1 => {
                 xform_stack.pop();
@@ -1479,4 +1507,21 @@ fn blend_straight(dst: &mut [u8], src: [u8; 4]) {
     dst[3] = ((sa + (dst[3] as f32 / 255.0) * inv) * 255.0)
         .round()
         .min(255.0) as u8;
+}
+
+pub(crate) fn unpack_shader_uniform_color(uniforms: &[u8]) -> Color {
+    if uniforms.len() >= 16 {
+        let r = f32::from_ne_bytes(uniforms[0..4].try_into().unwrap_or([0; 4]));
+        let g = f32::from_ne_bytes(uniforms[4..8].try_into().unwrap_or([0; 4]));
+        let b = f32::from_ne_bytes(uniforms[8..12].try_into().unwrap_or([0; 4]));
+        let a = f32::from_ne_bytes(uniforms[12..16].try_into().unwrap_or([0; 4]));
+        Color::rgba(
+            (r.clamp(0.0, 1.0) * 255.0) as u8,
+            (g.clamp(0.0, 1.0) * 255.0) as u8,
+            (b.clamp(0.0, 1.0) * 255.0) as u8,
+            (a.clamp(0.0, 1.0) * 255.0) as u8,
+        )
+    } else {
+        Color::rgba(99, 102, 241, 200) // indigo/shader effect tint
+    }
 }

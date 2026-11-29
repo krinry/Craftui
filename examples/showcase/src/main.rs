@@ -1253,5 +1253,62 @@ mod tests {
         click_at(&mut tree, form_pt);
         tree.layout(metrics);
         assert_eq!(screen.form_status.get(), "Form Valid");
+
+        // Clear any floating toasts so they don't capture pointer hits over tab panels
+        toast_mgr.clear();
+        screen.toasts.set(Vec::new());
+        tree.layout(metrics);
+
+        // Scroll parity tab panel to reveal media player & rich editor
+        let panel_id = tree
+            .node_by_id("parity_tab_panel")
+            .expect("parity_tab_panel missing");
+        let panel_r = tree.rect(panel_id);
+        tree.handle_event(&UiEvent::Scroll(ScrollDelta {
+            position: panel_r.center(),
+            x: 0.0,
+            y: -300.0,
+        }));
+        tree.layout(metrics);
+
+        // Test media player play button tap
+        let media_id = tree
+            .node_by_id("parity_media_player")
+            .expect("parity_media_player missing");
+        let media_r = tree.node_visual_rect(media_id);
+        let (_, play_btn, ..) = craftui::widgets::media_editor::media_control_rects(
+            media_r,
+            craftui::widgets::MediaKind::Video,
+        );
+        click_at(&mut tree, play_btn.center());
+        tree.layout(metrics);
+        assert_eq!(screen.last_action.get(), "Media playing");
+
+        // Test rich editor typing & undo
+        let rich_id = tree
+            .node_by_id("parity_rich_editor")
+            .expect("parity_rich_editor missing");
+        let (_, rich_text_r) =
+            craftui::widgets::media_editor::rich_editor_layout(tree.node_visual_rect(rich_id));
+        click_at(&mut tree, rich_text_r.center());
+        tree.handle_event(&UiEvent::Ime(craftui::core::ImeEvent::Commit(
+            " - Phase C Parity".into(),
+        )));
+        tree.layout(metrics);
+        assert!(screen.rich_draft.get().contains("Phase C Parity"));
+        let ctrl_mod = Modifiers {
+            ctrl: true,
+            ..Modifiers::default()
+        };
+        // Ctrl+Z Undo
+        tree.handle_event(&UiEvent::Key(KeyEvent {
+            code: KeyCode::Character("z".into()),
+            modifiers: ctrl_mod,
+            pressed: true,
+            repeat: false,
+            text: None,
+        }));
+        tree.layout(metrics);
+        assert!(!screen.rich_draft.get().contains("Phase C Parity"));
     }
 }

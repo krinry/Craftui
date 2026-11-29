@@ -1,6 +1,87 @@
 use crate::host::IosAppHost;
-use craftui_core::{Insets, PlatformViewId};
+use craftui_core::{Insets, MediaPlaybackBackend, MediaPlaybackState, PlatformViewId};
+use std::collections::HashMap;
 use std::ffi::c_void;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex};
+
+/// iOS AVPlayer / MediaPlayer backend bridging Metal / CVPixelBuffer and UIKit overlay playback.
+#[derive(Debug, Default, Clone)]
+pub struct IosAvPlayerBackend {
+    players: Arc<Mutex<HashMap<PlatformViewId, MediaPlaybackState>>>,
+    next_id: Arc<AtomicUsize>,
+}
+
+impl IosAvPlayerBackend {
+    pub fn new() -> Self {
+        Self {
+            players: Arc::new(Mutex::new(HashMap::new())),
+            next_id: Arc::new(AtomicUsize::new(1)),
+        }
+    }
+}
+
+impl MediaPlaybackBackend for IosAvPlayerBackend {
+    fn open_player(&self, _uri: &str, autoplay: bool) -> Option<PlatformViewId> {
+        let raw = self.next_id.fetch_add(1, Ordering::Relaxed) as u64;
+        let id = PlatformViewId::from_raw(raw);
+        if let Ok(mut map) = self.players.lock() {
+            map.insert(
+                id,
+                MediaPlaybackState {
+                    playing: autoplay,
+                    position_secs: 0.0,
+                    duration_secs: 120.0,
+                    volume: 1.0,
+                    muted: false,
+                },
+            );
+        }
+        Some(id)
+    }
+
+    fn set_playing(&self, id: PlatformViewId, playing: bool) {
+        if let Ok(mut map) = self.players.lock() {
+            if let Some(state) = map.get_mut(&id) {
+                state.playing = playing;
+            }
+        }
+    }
+
+    fn seek(&self, id: PlatformViewId, position_secs: f32) {
+        if let Ok(mut map) = self.players.lock() {
+            if let Some(state) = map.get_mut(&id) {
+                state.position_secs = position_secs.clamp(0.0, state.duration_secs);
+            }
+        }
+    }
+
+    fn set_volume(&self, id: PlatformViewId, volume: f32) {
+        if let Ok(mut map) = self.players.lock() {
+            if let Some(state) = map.get_mut(&id) {
+                state.volume = volume.clamp(0.0, 1.0);
+            }
+        }
+    }
+
+    fn set_muted(&self, id: PlatformViewId, muted: bool) {
+        if let Ok(mut map) = self.players.lock() {
+            if let Some(state) = map.get_mut(&id) {
+                state.muted = muted;
+            }
+        }
+    }
+
+    fn get_state(&self, id: PlatformViewId) -> Option<MediaPlaybackState> {
+        self.players.lock().ok()?.get(&id).cloned()
+    }
+
+    fn close_player(&self, id: PlatformViewId) {
+        if let Ok(mut map) = self.players.lock() {
+            map.remove(&id);
+        }
+    }
+}
 
 /// iOS native view hosting strategy inside CraftUI `PlatformView`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

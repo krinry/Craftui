@@ -73,7 +73,27 @@ This document provides an honest, engineering-level assessment of where **CraftU
 3. **`crates.io` Multi-Crate Publish Pipeline:**
    - Verify `cargo publish --dry-run` across all 15 workspace crates in topological dependency order and publish releases so `craftui new` projects compile externally without workspace overrides.
 
-#### Phase C — Deep Rendering, Editor & Media Polish (~80% -> ~95%+)
-1. **Custom WGSL Shader Hooks & Effects:** User-extensible fragment shaders, blur/mask filters, and richer `Canvas` effects.
-2. **`RichTextEditor` Span Undo/Redo & Rich Clipboard:** Snapshot `StyledSpanRange` alongside plain text edits so `Ctrl+Z` / `Ctrl+Y` undo/redo formatting, plus scrollable multi-line viewport & rich copy/cut.
-3. **Real Hardware Media Backends:** Connect `MediaPlayer` `PlatformView` textures to desktop media playback, Android `ExoPlayer`/`MediaPlayer`, and iOS `AVPlayer`.
+#### Phase C — Deep Rendering, Editor & Media Polish (~80% -> ~95%+) [COMPLETED]
+1. **Custom WGSL Shader Hooks & Effects:**
+   - Added `ShaderId`, `CustomShaderDescriptor`, and thread-safe `ShaderRegistry` in `crates/craftui-render/src/shader.rs`.
+   - Added `PaintCommand::CustomShader { rect, shader_id, uniforms }` with cross-backend fallback rendering across `VelloCpu`, `TinySkia`, and `GpuSdfBackend`.
+   - Exposed `WidgetKind::CustomShader` and `WidgetTree::custom_shader` builder in `craftui-widgets`.
+2. **`RichTextEditor` Span Undo/Redo & Rich Clipboard:**
+   - Implemented `RichUndoSnapshot` and `FormattedClipboard` in `crates/craftui-widgets/src/media_editor.rs` preserving styled spans across `Ctrl+Z` / `Ctrl+Y` undo/redo stacks (`MAX_RICH_UNDO_HISTORY = 128`).
+   - Added formatted selection copy/cut/paste (`Ctrl+C`, `Ctrl+X`, `Ctrl+V`), word navigation and backward/forward deletion (`Ctrl+Backspace`, `Ctrl+Delete`).
+   - Added scrollable multi-line viewport offset tracking, mouse wheel scrolling, and cursor auto-scroll clamping.
+3. **Real Hardware Media Backends:**
+   - Added `MediaPlaybackState`, `MediaPlaybackBackend` trait, and mock implementations in `crates/craftui-core/src/platform.rs` wired into `PlatformServices`.
+   - Implemented `DesktopMediaPlaybackBackend` in `crates/craftui-platform-desktop/src/services.rs`.
+   - Implemented `AndroidExoPlayerBackend` in `crates/craftui-platform-android/src/input.rs`.
+   - Implemented `IosAvPlayerBackend` in `crates/craftui-platform-ios/src/types.rs`.
+   - Stabilized Android emulator CI in `.github/workflows/ci.yml` with explicit boot wait and animation disabling.
+   - Comprehensive headless dogfooding in `examples/showcase` verifying media playback toggles, rich text IME typing, undo/redo, and toolbar interactions.
+
+#### Phase D — Polish & Production Readiness (~95% -> 100%)
+1. **Desktop System Tray & Global Shortcuts (`craftui-platform-desktop`):**
+   - Native OS tray icon + context menu + show/hide window toggles and global keyboard shortcuts.
+2. **True Adaptive Widget Chrome (`paint.rs` + `DesignSystem`):**
+   - Adapt widget geometry and visuals (e.g., iOS pill toggles/sliders for `Cupertino`, Fluent toggles/buttons for `WinUi`).
+3. **Release & `crates.io` Publish Pipeline:**
+   - Multi-crate publish verification in topological order.

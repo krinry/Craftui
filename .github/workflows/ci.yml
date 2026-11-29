@@ -456,13 +456,26 @@ jobs:
         uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 34
-          target: google_apis
+          target: default
           arch: arm64-v8a
           profile: pixel_6
-          emulator-options: -no-snapshot-save -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim
+          disable-animations: true
+          emulator-options: -no-snapshot-save -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none -camera-front none
           script: |
             mkdir -p "$RUNNER_TEMP/ci-logs"
             adb wait-for-device
+            boot_complete=0
+            for i in $(seq 1 60); do
+              if [ "$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = "1" ]; then
+                boot_complete=1
+                break
+              fi
+              sleep 2
+            done
+            if [ "$boot_complete" -ne 1 ]; then
+              echo "Timeout waiting for sys.boot_completed" >&2
+              exit 1
+            fi
             adb install -r dist/apk/app-debug.apk
             adb logcat -c
             adb shell am start -W -n dev.craftui.notes/dev.craftui.app.MainActivity | tee "$RUNNER_TEMP/ci-logs/android-am-start.log"

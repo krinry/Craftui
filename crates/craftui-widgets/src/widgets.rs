@@ -519,6 +519,11 @@ pub enum WidgetKind {
         style: TextStyle,
         on_change: Option<TextCallback>,
     },
+    /// Hardware/software custom fragment shader surface rendering user-provided WGSL or uniforms.
+    CustomShader {
+        shader_id: craftui_render::ShaderId,
+        uniforms: Vec<u8>,
+    },
     Custom(Rc<RefCell<dyn CustomWidget>>),
 }
 

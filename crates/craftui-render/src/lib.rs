@@ -8,6 +8,7 @@ pub mod gpu_backend;
 #[cfg(feature = "gpu-sdf")]
 pub mod gpu_sdf_backend;
 pub mod scene;
+pub mod shader;
 pub mod svg;
 pub mod texture;
 
@@ -22,6 +23,7 @@ pub use gpu_backend::GpuSurfacePipeline;
 pub use gpu_sdf_backend::GpuSdfBackend;
 pub use kurbo;
 pub use scene::{PaintCommand, PaintScene};
+pub use shader::{CustomShaderDescriptor, ShaderId, ShaderRegistry};
 pub use svg::{ParsedSvgIcon, SvgShape, builtin_icon_svg, paint_svg_icon};
 pub use texture::{PixelBufferHandle, TextureHandle, TextureRegistry};
 
@@ -511,6 +513,50 @@ mod tests {
             assert!(
                 p_seam[0] > 60 && p_seam[2] > 60,
                 "expected blurred seam pixel on {backend:?}, got {p_seam:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn custom_shader_pipeline_renders_across_backends() {
+        let registry = ShaderRegistry::new();
+        let sid = registry.register(CustomShaderDescriptor::new(
+            "cyan_filter",
+            "@fragment fn fs_main() -> @location(0) vec4<f32> { return vec4<f32>(0.0, 1.0, 1.0, 1.0); }",
+        ));
+
+        let mut scene = PaintScene::new();
+        // Pack cyan float RGBA [0.0, 1.0, 1.0, 1.0] as 16 uniform bytes
+        let mut uniforms = Vec::new();
+        uniforms.extend_from_slice(&0.0f32.to_ne_bytes());
+        uniforms.extend_from_slice(&1.0f32.to_ne_bytes());
+        uniforms.extend_from_slice(&1.0f32.to_ne_bytes());
+        uniforms.extend_from_slice(&1.0f32.to_ne_bytes());
+        scene.draw_custom_shader(Rect::new(10.0, 10.0, 40.0, 40.0), sid, uniforms);
+
+        let textures = TextureRegistry::new();
+        let mut text = TextEngine::new();
+        for backend in [
+            BackendKind::VelloCpu,
+            BackendKind::TinySkia,
+            BackendKind::GpuSdf,
+        ] {
+            let rgba = render_scene_to_rgba(
+                backend,
+                &scene,
+                60,
+                60,
+                1.0,
+                Color::BLACK,
+                &textures,
+                &mut text,
+            );
+            assert_eq!(rgba.len(), 60 * 60 * 4);
+            // Center of custom shader quad at (30, 30) should be cyan (g > 200, b > 200)
+            let p = &rgba[(30 * 60 + 30) * 4..][..4];
+            assert!(
+                p[1] > 200 && p[2] > 200,
+                "expected cyan custom shader pixel on {backend:?}, got {p:?}"
             );
         }
     }

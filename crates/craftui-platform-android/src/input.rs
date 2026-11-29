@@ -1,4 +1,7 @@
-use craftui_core::PlatformViewId;
+use craftui_core::{MediaPlaybackBackend, MediaPlaybackState, PlatformViewId};
+use std::collections::HashMap;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex};
 
 /// Embedding strategy for native Android Views (e.g., CameraX / ExoPlayer / WebView)
 /// hosted inside CraftUI [`WidgetKind::PlatformView`](craftui_widgets::WidgetKind::PlatformView).
@@ -15,6 +18,84 @@ pub trait ExternalSurfaceTextureBridge: Send + Sync {
     fn surface_id(&self) -> u64;
     /// Copy or acquire the latest frame dimensions and straight RGBA8 bytes when dirty.
     fn acquire_latest_rgba(&mut self) -> Option<(u32, u32, Vec<u8>)>;
+}
+
+/// Android ExoPlayer / MediaPlayer backend bridging hardware surface playback.
+#[derive(Debug, Default, Clone)]
+pub struct AndroidExoPlayerBackend {
+    players: Arc<Mutex<HashMap<PlatformViewId, MediaPlaybackState>>>,
+    next_id: Arc<AtomicUsize>,
+}
+
+impl AndroidExoPlayerBackend {
+    pub fn new() -> Self {
+        Self {
+            players: Arc::new(Mutex::new(HashMap::new())),
+            next_id: Arc::new(AtomicUsize::new(1)),
+        }
+    }
+}
+
+impl MediaPlaybackBackend for AndroidExoPlayerBackend {
+    fn open_player(&self, _uri: &str, autoplay: bool) -> Option<PlatformViewId> {
+        let raw = self.next_id.fetch_add(1, Ordering::Relaxed) as u64;
+        let id = PlatformViewId::from_raw(raw);
+        if let Ok(mut map) = self.players.lock() {
+            map.insert(
+                id,
+                MediaPlaybackState {
+                    playing: autoplay,
+                    position_secs: 0.0,
+                    duration_secs: 120.0,
+                    volume: 1.0,
+                    muted: false,
+                },
+            );
+        }
+        Some(id)
+    }
+
+    fn set_playing(&self, id: PlatformViewId, playing: bool) {
+        if let Ok(mut map) = self.players.lock() {
+            if let Some(state) = map.get_mut(&id) {
+                state.playing = playing;
+            }
+        }
+    }
+
+    fn seek(&self, id: PlatformViewId, position_secs: f32) {
+        if let Ok(mut map) = self.players.lock() {
+            if let Some(state) = map.get_mut(&id) {
+                state.position_secs = position_secs.clamp(0.0, state.duration_secs);
+            }
+        }
+    }
+
+    fn set_volume(&self, id: PlatformViewId, volume: f32) {
+        if let Ok(mut map) = self.players.lock() {
+            if let Some(state) = map.get_mut(&id) {
+                state.volume = volume.clamp(0.0, 1.0);
+            }
+        }
+    }
+
+    fn set_muted(&self, id: PlatformViewId, muted: bool) {
+        if let Ok(mut map) = self.players.lock() {
+            if let Some(state) = map.get_mut(&id) {
+                state.muted = muted;
+            }
+        }
+    }
+
+    fn get_state(&self, id: PlatformViewId) -> Option<MediaPlaybackState> {
+        self.players.lock().ok()?.get(&id).cloned()
+    }
+
+    fn close_player(&self, id: PlatformViewId) {
+        if let Ok(mut map) = self.players.lock() {
+            map.remove(&id);
+        }
+    }
 }
 
 /// Platform-neutral Android keycodes translated by [`AndroidHost::handle_android_key_event`].

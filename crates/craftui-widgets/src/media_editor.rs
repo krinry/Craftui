@@ -73,6 +73,25 @@ impl MediaController {
         let total = secs.max(0.0).round() as u32;
         format!("{:02}:{:02}", total / 60, total % 60)
     }
+
+    /// Synchronize local transport properties from a platform-native [`craftui_core::MediaPlaybackState`].
+    pub fn sync_from_playback_state(&mut self, state: &craftui_core::MediaPlaybackState) {
+        self.playing = state.playing;
+        self.position_secs = state.position_secs;
+        self.duration_secs = state.duration_secs;
+        self.volume = state.volume;
+        self.muted = state.muted;
+    }
+
+    /// Dispatch current transport commands to an active platform-native [`craftui_core::MediaPlaybackBackend`].
+    pub fn dispatch_to_backend(&self, backend: &dyn craftui_core::MediaPlaybackBackend) {
+        if let Some(id) = self.platform_view_id {
+            backend.set_playing(id, self.playing);
+            backend.seek(id, self.position_secs);
+            backend.set_volume(id, self.volume);
+            backend.set_muted(id, self.muted);
+        }
+    }
 }
 
 /// Byte-range formatting override layered over [`RichEditorController::editor`].
@@ -86,6 +105,24 @@ pub struct StyledSpanRange {
     pub color: Option<Color>,
 }
 
+/// Snapshot of `RichEditorController` buffer state (text, cursor, anchor, and styled spans) for undo/redo.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RichUndoSnapshot {
+    pub text: String,
+    pub cursor: usize,
+    pub anchor: usize,
+    pub spans: Vec<StyledSpanRange>,
+}
+
+/// Sliced formatted text snippet including styling spans for rich clipboard operations.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct FormattedClipboard {
+    pub text: String,
+    pub spans: Vec<StyledSpanRange>,
+}
+
+const MAX_RICH_UNDO_HISTORY: usize = 128;
+
 /// Interactive rich-text controller combining cursor/selection editing with styled span runs.
 #[derive(Debug, Clone, Default)]
 pub struct RichEditorController {
@@ -94,6 +131,9 @@ pub struct RichEditorController {
     pub active_italic: bool,
     pub active_underline: bool,
     pub span_styles: Vec<StyledSpanRange>,
+    pub scroll_y: f32,
+    undo_stack: Vec<RichUndoSnapshot>,
+    redo_stack: Vec<RichUndoSnapshot>,
 }
 
 impl RichEditorController {
@@ -104,7 +144,91 @@ impl RichEditorController {
             active_italic: false,
             active_underline: false,
             span_styles: Vec::new(),
+            scroll_y: 0.0,
+            undo_stack: Vec::new(),
+            redo_stack: Vec::new(),
         }
+    }
+
+    pub fn push_undo(&mut self) {
+        let snap = RichUndoSnapshot {
+            text: self.editor.text.clone(),
+            cursor: self.editor.cursor,
+            anchor: self.editor.anchor,
+            spans: self.span_styles.clone(),
+        };
+        if self.undo_stack.last() == Some(&snap) {
+            return;
+        }
+        if self.undo_stack.len() >= MAX_RICH_UNDO_HISTORY {
+            self.undo_stack.remove(0);
+        }
+        self.undo_stack.push(snap);
+        self.redo_stack.clear();
+    }
+
+    pub fn undo(&mut self) -> bool {
+        let Some(prev) = self.undo_stack.pop() else {
+            return false;
+        };
+        self.redo_stack.push(RichUndoSnapshot {
+            text: self.editor.text.clone(),
+            cursor: self.editor.cursor,
+            anchor: self.editor.anchor,
+            spans: self.span_styles.clone(),
+        });
+        self.editor.text = prev.text;
+        self.editor.cursor = self.editor.clamp_boundary(prev.cursor);
+        self.editor.anchor = self.editor.clamp_boundary(prev.anchor);
+        self.span_styles = prev.spans;
+        true
+    }
+
+    pub fn redo(&mut self) -> bool {
+        let Some(next) = self.redo_stack.pop() else {
+            return false;
+        };
+        if self.undo_stack.len() >= MAX_RICH_UNDO_HISTORY {
+            self.undo_stack.remove(0);
+        }
+        self.undo_stack.push(RichUndoSnapshot {
+            text: self.editor.text.clone(),
+            cursor: self.editor.cursor,
+            anchor: self.editor.anchor,
+            spans: self.span_styles.clone(),
+        });
+        self.editor.text = next.text;
+        self.editor.cursor = self.editor.clamp_boundary(next.cursor);
+        self.editor.anchor = self.editor.clamp_boundary(next.anchor);
+        self.span_styles = next.spans;
+        true
+    }
+
+    pub fn can_undo(&self) -> bool {
+        !self.undo_stack.is_empty()
+    }
+
+    pub fn can_redo(&self) -> bool {
+        !self.redo_stack.is_empty()
+    }
+
+    /// Synchronize external signal updates while preserving cursor/selection and span bounds.
+    pub fn sync_external(&mut self, next: &str) -> bool {
+        if self.editor.text == next {
+            return false;
+        }
+        self.push_undo();
+        self.editor.text.clear();
+        self.editor.text.push_str(next);
+        self.editor.cursor = self.editor.clamp_boundary(self.editor.cursor);
+        self.editor.anchor = self.editor.clamp_boundary(self.editor.anchor);
+        let max_len = self.editor.text.len();
+        self.span_styles.retain_mut(|r| {
+            r.start = r.start.min(max_len);
+            r.end = r.end.min(max_len);
+            r.start < r.end
+        });
+        true
     }
 
     pub fn toggle_bold(&mut self) {
@@ -132,6 +256,7 @@ impl RichEditorController {
         if s >= e {
             return;
         }
+        self.push_undo();
         let mut range = StyledSpanRange {
             start: s,
             end: e,
@@ -141,11 +266,130 @@ impl RichEditorController {
         self.span_styles.push(range);
     }
 
+    /// Apply an arbitrary style range directly with undo tracking.
+    pub fn apply_span_range(&mut self, range: StyledSpanRange) {
+        if range.start >= range.end || range.start >= self.editor.text.len() {
+            return;
+        }
+        self.push_undo();
+        self.span_styles.push(range);
+    }
+
+    /// Return the formatted snippet for the current selection, if any.
+    pub fn copy_selection(&self) -> Option<FormattedClipboard> {
+        let (s, e) = self.editor.selection_range()?;
+        if s >= e || s >= self.editor.text.len() {
+            return None;
+        }
+        let end = e.min(self.editor.text.len());
+        let text = self.editor.text[s..end].to_string();
+        let mut spans = Vec::new();
+        for span in &self.span_styles {
+            let sp_start = span.start.max(s).min(end);
+            let sp_end = span.end.max(s).min(end);
+            if sp_start < sp_end {
+                spans.push(StyledSpanRange {
+                    start: sp_start - s,
+                    end: sp_end - s,
+                    bold: span.bold,
+                    italic: span.italic,
+                    underline: span.underline,
+                    color: span.color,
+                });
+            }
+        }
+        Some(FormattedClipboard { text, spans })
+    }
+
+    /// Cut current selection: copy formatted snippet, delete selection, and record undo.
+    pub fn cut_selection(&mut self) -> Option<FormattedClipboard> {
+        let clip = self.copy_selection()?;
+        self.push_undo();
+        let (s, e) = self.editor.selection_range()?;
+        let removed = e.saturating_sub(s);
+        self.editor.delete_selection();
+        self.apply_edit_range(s, removed, 0);
+        Some(clip)
+    }
+
+    /// Paste formatted snippet at the current caret/selection.
+    pub fn insert_formatted(&mut self, clip: &FormattedClipboard) {
+        if clip.text.is_empty() {
+            return;
+        }
+        self.push_undo();
+        let prev_sel = self.editor.selection_range();
+        let insert_pos = prev_sel.map(|(s, _)| s).unwrap_or(self.editor.cursor);
+        let removed_len = prev_sel.map(|(s, e)| e.saturating_sub(s)).unwrap_or(0);
+        self.editor.insert_str(&clip.text);
+        self.apply_edit_range(insert_pos, removed_len, clip.text.len());
+        for span in &clip.spans {
+            self.span_styles.push(StyledSpanRange {
+                start: insert_pos + span.start,
+                end: insert_pos + span.end,
+                bold: span.bold,
+                italic: span.italic,
+                underline: span.underline,
+                color: span.color,
+            });
+        }
+    }
+
+    /// Word-jump delete backward with undo support.
+    pub fn delete_word_backward(&mut self) {
+        if self.editor.selection_range().is_some() {
+            self.backspace();
+            return;
+        }
+        let cur = self.editor.clamp_boundary(self.editor.cursor);
+        if cur == 0 {
+            return;
+        }
+        self.push_undo();
+        let prev_len = self.editor.text.len();
+        self.editor.delete_word_backward();
+        let removed_len = prev_len.saturating_sub(self.editor.text.len());
+        self.apply_edit_range(self.editor.cursor, removed_len, 0);
+    }
+
+    /// Word-jump delete forward with undo support.
+    pub fn delete_word_forward(&mut self) {
+        if self.editor.selection_range().is_some() {
+            self.delete_forward();
+            return;
+        }
+        let cur = self.editor.clamp_boundary(self.editor.cursor);
+        if cur >= self.editor.text.len() {
+            return;
+        }
+        self.push_undo();
+        let prev_len = self.editor.text.len();
+        self.editor.delete_word_forward();
+        let removed_len = prev_len.saturating_sub(self.editor.text.len());
+        self.apply_edit_range(cur, removed_len, 0);
+    }
+
+    /// Clamp vertical viewport scroll within `[0, (content_height - viewport_height).max(0.0)]`.
+    pub fn clamp_scroll(&mut self, content_height: f32, viewport_height: f32) {
+        let max_scroll = (content_height - viewport_height).max(0.0);
+        self.scroll_y = self.scroll_y.clamp(0.0, max_scroll);
+    }
+
+    /// Ensure cursor rectangle is visible in the scrollable viewport.
+    pub fn ensure_cursor_visible(&mut self, cursor_rect: Rect, viewport_height: f32) {
+        if cursor_rect.y < self.scroll_y {
+            self.scroll_y = cursor_rect.y.max(0.0);
+        } else if cursor_rect.max_y() > self.scroll_y + viewport_height {
+            self.scroll_y = (cursor_rect.max_y() - viewport_height).max(0.0);
+        }
+    }
+
     /// Insert `txt` at the current caret/selection and stamp active formatting when enabled.
     pub fn insert_str(&mut self, txt: &str) {
         if txt.is_empty() {
             return;
         }
+        self.push_undo();
         let prev_sel = self.editor.selection_range();
         let insert_pos = prev_sel.map(|(s, _)| s).unwrap_or(self.editor.cursor);
         let removed_len = prev_sel.map(|(s, e)| e.saturating_sub(s)).unwrap_or(0);
@@ -178,6 +422,7 @@ impl RichEditorController {
         } else {
             return;
         };
+        self.push_undo();
         self.editor.backspace();
         self.apply_edit_range(edit_start, removed_len, 0);
     }
@@ -197,6 +442,7 @@ impl RichEditorController {
         } else {
             return;
         };
+        self.push_undo();
         self.editor.delete_forward();
         self.apply_edit_range(edit_start, removed_len, 0);
     }
@@ -282,7 +528,7 @@ impl RichEditorController {
 }
 
 /// Geometry breakdown for `MediaPlayer` controls (`(surface, play_btn, scrub, mute_btn, show_time)`).
-pub(crate) fn media_control_rects(rect: Rect, kind: MediaKind) -> (Rect, Rect, Rect, Rect, bool) {
+pub fn media_control_rects(rect: Rect, kind: MediaKind) -> (Rect, Rect, Rect, Rect, bool) {
     let bar_h = 36.0;
     let bar = match kind {
         MediaKind::Video => Rect::new(
@@ -314,7 +560,7 @@ pub(crate) fn media_control_rects(rect: Rect, kind: MediaKind) -> (Rect, Rect, R
 }
 
 /// Geometry breakdown for `RichTextEditor` toolbar pills (`B`, `I`, `U`) and inner text area.
-pub(crate) fn rich_editor_layout(rect: Rect) -> ([Rect; 3], Rect) {
+pub fn rich_editor_layout(rect: Rect) -> ([Rect; 3], Rect) {
     let tb_h = 32.0;
     let btn_w = 28.0;
     let y = rect.y + 4.0;
@@ -355,6 +601,30 @@ mod tests {
             "00:50"
         );
 
+        let mock_backend = craftui_core::MockMediaPlaybackBackend::new();
+        let pv_id = craftui_core::MediaPlaybackBackend::open_player(
+            &mock_backend,
+            "https://craftui.dev/video.mp4",
+            true,
+        )
+        .expect("must open player");
+        let mut media_pv = MediaController::new(120.0).with_platform_view(pv_id);
+        media_pv.seek_fraction(0.5);
+        media_pv.dispatch_to_backend(&mock_backend);
+        let state = craftui_core::MediaPlaybackBackend::get_state(&mock_backend, pv_id)
+            .expect("must get state");
+        assert_eq!(state.position_secs, 60.0);
+        media_pv.sync_from_playback_state(&craftui_core::MediaPlaybackState {
+            playing: true,
+            position_secs: 75.0,
+            duration_secs: 150.0,
+            volume: 0.8,
+            muted: false,
+        });
+        assert_eq!(media_pv.position_secs, 75.0);
+        assert_eq!(media_pv.duration_secs, 150.0);
+        assert_eq!(media_pv.volume, 0.8);
+
         let mut rich = RichEditorController::with_text("Hello ");
         rich.toggle_bold();
         rich.insert_str("CraftUI");
@@ -377,5 +647,66 @@ mod tests {
         rich.toggle_bold();
         let rt2 = rich.to_rich_text(&TextStyle::default());
         assert!(rt2.spans.iter().all(|s| s.style.font_weight < 700.0));
+
+        // Undo toggle bold
+        assert!(rich.can_undo());
+        assert!(rich.undo());
+        let rt3 = rich.to_rich_text(&TextStyle::default());
+        assert_eq!(rt3.spans[1].style.font_weight, 700.0);
+
+        // Redo toggle bold
+        assert!(rich.can_redo());
+        assert!(rich.redo());
+        let rt4 = rich.to_rich_text(&TextStyle::default());
+        assert!(rt4.spans.iter().all(|s| s.style.font_weight < 700.0));
+    }
+
+    #[test]
+    fn rich_editor_clipboard_and_word_nav_work() {
+        let mut rich = RichEditorController::with_text("Rust Framework UI");
+        // Apply italic on "Framework" [5..14]
+        rich.editor.set_cursor_at(5, false);
+        rich.editor.set_cursor_at(14, true);
+        rich.toggle_italic();
+
+        // Copy formatted snippet
+        let clip = rich.copy_selection().expect("must copy selection");
+        assert_eq!(clip.text, "Framework");
+        assert_eq!(clip.spans.len(), 1);
+        assert_eq!(clip.spans[0].start, 0);
+        assert_eq!(clip.spans[0].end, 9);
+        assert_eq!(clip.spans[0].italic, Some(true));
+
+        // Cut selection
+        let cut = rich.cut_selection().expect("must cut selection");
+        assert_eq!(cut.text, "Framework");
+        assert_eq!(rich.editor.text, "Rust  UI");
+
+        // Undo cut
+        rich.undo();
+        assert_eq!(rich.editor.text, "Rust Framework UI");
+
+        // Paste formatted snippet into a new controller
+        let mut target = RichEditorController::with_text("Hello: ");
+        target.insert_formatted(&clip);
+        assert_eq!(target.editor.text, "Hello: Framework");
+        let rt = target.to_rich_text(&TextStyle::default());
+        assert!(
+            rt.spans
+                .iter()
+                .any(|s| s.text == "Framework" && s.style.italic)
+        );
+
+        // Word delete backward & forward
+        target.delete_word_backward();
+        assert_eq!(target.editor.text, "Hello: ");
+        target.undo();
+        assert_eq!(target.editor.text, "Hello: Framework");
+
+        // Viewport scrolling
+        target.clamp_scroll(300.0, 100.0);
+        assert_eq!(target.scroll_y, 0.0);
+        target.ensure_cursor_visible(Rect::new(0.0, 150.0, 10.0, 20.0), 100.0);
+        assert!(target.scroll_y > 0.0);
     }
 }
