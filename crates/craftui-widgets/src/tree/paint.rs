@@ -3001,14 +3001,29 @@ impl WidgetTree {
                         self.text_engine
                             .build_layout_cached(&disp, &draw_st, Some(text_r.width));
                     let cr = self.text_engine.cursor_rect(&layout, snap.editor.cursor);
+                    let text_h = layout.height();
+                    let max_scroll = (text_h - text_r.height).max(0.0);
                     let mut scroll_y = snap.scroll_y;
-                    if cr.y < scroll_y {
-                        scroll_y = cr.y.max(0.0);
-                    } else if cr.max_y() > scroll_y + text_r.height {
-                        scroll_y = (cr.max_y() - text_r.height).max(0.0);
+                    if snap.needs_caret_reveal || snap.last_cursor != Some(snap.editor.cursor) {
+                        if cr.y < scroll_y {
+                            scroll_y = cr.y.max(0.0);
+                        } else if cr.max_y() > scroll_y + text_r.height {
+                            scroll_y = (cr.max_y() - text_r.height).max(0.0);
+                        }
+                        let cur = snap.editor.cursor;
+                        controller.update(|c| {
+                            c.scroll_y = scroll_y.clamp(0.0, max_scroll);
+                            c.last_cursor = Some(cur);
+                            c.needs_caret_reveal = false;
+                            c.content_height = text_h;
+                        });
+                    } else {
+                        controller.update(|c| {
+                            c.content_height = text_h;
+                            c.scroll_y = c.scroll_y.clamp(0.0, max_scroll);
+                        });
                     }
-                    let max_scroll = (layout.height() - text_r.height).max(0.0);
-                    let scroll_y = scroll_y.clamp(0.0, max_scroll);
+                    let scroll_y = snap.scroll_y.clamp(0.0, max_scroll);
                     let origin = Point::new(text_r.x, text_r.y - scroll_y);
                     scene.draw_text(origin, &disp, draw_st.clone(), Some(text_r.width));
                     if is_active && self.caret_visible {
@@ -3024,14 +3039,29 @@ impl WidgetTree {
                         .text_engine
                         .build_rich_layout(&rich, Some(text_r.width));
                     let cr = self.text_engine.cursor_rect(&layout, snap.editor.cursor);
+                    let text_h = layout.height();
+                    let max_scroll = (text_h - text_r.height).max(0.0);
                     let mut scroll_y = snap.scroll_y;
-                    if cr.y < scroll_y {
-                        scroll_y = cr.y.max(0.0);
-                    } else if cr.max_y() > scroll_y + text_r.height {
-                        scroll_y = (cr.max_y() - text_r.height).max(0.0);
+                    if snap.needs_caret_reveal || snap.last_cursor != Some(snap.editor.cursor) {
+                        if cr.y < scroll_y {
+                            scroll_y = cr.y.max(0.0);
+                        } else if cr.max_y() > scroll_y + text_r.height {
+                            scroll_y = (cr.max_y() - text_r.height).max(0.0);
+                        }
+                        let cur = snap.editor.cursor;
+                        controller.update(|c| {
+                            c.scroll_y = scroll_y.clamp(0.0, max_scroll);
+                            c.last_cursor = Some(cur);
+                            c.needs_caret_reveal = false;
+                            c.content_height = text_h;
+                        });
+                    } else {
+                        controller.update(|c| {
+                            c.content_height = text_h;
+                            c.scroll_y = c.scroll_y.clamp(0.0, max_scroll);
+                        });
                     }
-                    let max_scroll = (layout.height() - text_r.height).max(0.0);
-                    let scroll_y = scroll_y.clamp(0.0, max_scroll);
+                    let scroll_y = snap.scroll_y.clamp(0.0, max_scroll);
                     let origin = Point::new(text_r.x, text_r.y - scroll_y);
                     if let Some((s, e)) = snap.editor.selection_range() {
                         for sr in self.text_engine.selection_rects(&layout, s, e) {

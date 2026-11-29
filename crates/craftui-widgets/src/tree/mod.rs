@@ -1339,6 +1339,11 @@ impl WidgetTree {
                 s.dispose();
             }
         }
+        if let WidgetKind::MediaPlayer { controller, .. } = &node.kind {
+            if let Some(pv_id) = controller.try_with(|c| c.platform_view_id).flatten() {
+                self.services.media_playback().close_player(pv_id);
+            }
+        }
         self.layout_engine.remove_node(node_id);
         if node.scope != self.root_scope {
             node.scope.dispose();

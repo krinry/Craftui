@@ -1494,19 +1494,17 @@ fn fill_span_rgba(out: &mut [u8], w: usize, h: usize, rect: Rect, sf: f32, c: Co
 #[cfg(not(any(feature = "cpu-vello", feature = "cpu-tiny-skia")))]
 fn blend_straight(dst: &mut [u8], src: [u8; 4]) {
     let sa = src[3] as f32 / 255.0;
-    let inv = 1.0 - sa;
-    dst[0] = (src[0] as f32 * sa + dst[0] as f32 * inv)
-        .round()
-        .min(255.0) as u8;
-    dst[1] = (src[1] as f32 * sa + dst[1] as f32 * inv)
-        .round()
-        .min(255.0) as u8;
-    dst[2] = (src[2] as f32 * sa + dst[2] as f32 * inv)
-        .round()
-        .min(255.0) as u8;
-    dst[3] = ((sa + (dst[3] as f32 / 255.0) * inv) * 255.0)
-        .round()
-        .min(255.0) as u8;
+    let da = dst[3] as f32 / 255.0;
+    let out_a = sa + da * (1.0 - sa);
+    if out_a <= 0.0 {
+        dst[..4].fill(0);
+        return;
+    }
+    for (d, s) in dst[..3].iter_mut().zip(&src[..3]) {
+        let c = (*s as f32 * sa + *d as f32 * da * (1.0 - sa)) / out_a;
+        *d = c.round().clamp(0.0, 255.0) as u8;
+    }
+    dst[3] = (out_a * 255.0).round().min(255.0) as u8;
 }
 
 pub(crate) fn unpack_shader_uniform_color(uniforms: &[u8]) -> Color {

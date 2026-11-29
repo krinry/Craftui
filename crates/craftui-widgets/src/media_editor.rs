@@ -132,6 +132,9 @@ pub struct RichEditorController {
     pub active_underline: bool,
     pub span_styles: Vec<StyledSpanRange>,
     pub scroll_y: f32,
+    pub needs_caret_reveal: bool,
+    pub content_height: f32,
+    pub last_cursor: Option<usize>,
     undo_stack: Vec<RichUndoSnapshot>,
     redo_stack: Vec<RichUndoSnapshot>,
 }
@@ -145,12 +148,16 @@ impl RichEditorController {
             active_underline: false,
             span_styles: Vec::new(),
             scroll_y: 0.0,
+            needs_caret_reveal: true,
+            content_height: 0.0,
+            last_cursor: None,
             undo_stack: Vec::new(),
             redo_stack: Vec::new(),
         }
     }
 
     pub fn push_undo(&mut self) {
+        self.redo_stack.clear();
         let snap = RichUndoSnapshot {
             text: self.editor.text.clone(),
             cursor: self.editor.cursor,
@@ -164,7 +171,6 @@ impl RichEditorController {
             self.undo_stack.remove(0);
         }
         self.undo_stack.push(snap);
-        self.redo_stack.clear();
     }
 
     pub fn undo(&mut self) -> bool {

@@ -519,6 +519,8 @@ mod tests {
 
     #[test]
     fn custom_shader_pipeline_renders_across_backends() {
+        // Validates custom shader scene command processing and fallback uniform unpacking across all render backends.
+        // Direct WGSL pipeline dispatch is executed during hardware-accelerated platform passes.
         let registry = ShaderRegistry::new();
         let sid = registry.register(CustomShaderDescriptor::new(
             "cyan_filter",

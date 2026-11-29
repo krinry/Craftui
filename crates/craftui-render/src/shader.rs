@@ -58,11 +58,14 @@ impl ShaderRegistry {
 
     /// Register a custom WGSL shader and return its generated [`ShaderId`].
     pub fn register(&self, descriptor: CustomShaderDescriptor) -> ShaderId {
-        let id = ShaderId(self.next_id.fetch_add(1, Ordering::Relaxed));
-        if let Ok(mut map) = self.shaders.write() {
-            map.insert(id, descriptor);
+        let mut map = self.shaders.write().expect("ShaderRegistry lock poisoned");
+        loop {
+            let id = ShaderId(self.next_id.fetch_add(1, Ordering::Relaxed));
+            if let std::collections::hash_map::Entry::Vacant(e) = map.entry(id) {
+                e.insert(descriptor);
+                return id;
+            }
         }
-        id
     }
 
     /// Register a custom WGSL shader under an explicit [`ShaderId`].
@@ -120,5 +123,18 @@ mod tests {
 
         assert!(reg.unregister(id).is_some());
         assert_eq!(reg.len(), 1);
+    }
+
+    #[test]
+    fn shader_registry_register_skips_explicitly_registered_ids() {
+        let reg = ShaderRegistry::new();
+        reg.register_with_id(
+            ShaderId(1),
+            CustomShaderDescriptor::new("explicit_1", "// code 1"),
+        );
+        let auto_id = reg.register(CustomShaderDescriptor::new("auto_2", "// code 2"));
+        assert_eq!(auto_id, ShaderId(2));
+        assert_eq!(reg.get(ShaderId(1)).unwrap().label, "explicit_1");
+        assert_eq!(reg.get(ShaderId(2)).unwrap().label, "auto_2");
     }
 }

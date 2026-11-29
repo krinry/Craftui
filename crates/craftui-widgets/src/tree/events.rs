@@ -1438,8 +1438,10 @@ impl WidgetTree {
                         crate::media_editor::media_control_rects(rect, *kind);
                     if play_r.contains(local_pos) {
                         let mut playing_now = false;
+                        let backend = self.services.media_playback();
                         controller.update(|c| {
                             c.toggle_play();
+                            c.dispatch_to_backend(backend.as_ref());
                             playing_now = c.playing;
                         });
                         if let Some(cb) = on_toggle_play.clone() {
@@ -1447,11 +1449,19 @@ impl WidgetTree {
                         }
                         node.dirty |= DirtyFlags::PAINT;
                     } else if mute_r.contains(local_pos) {
-                        controller.update(|c| c.toggle_mute());
+                        let backend = self.services.media_playback();
+                        controller.update(|c| {
+                            c.toggle_mute();
+                            c.dispatch_to_backend(backend.as_ref());
+                        });
                         node.dirty |= DirtyFlags::PAINT;
                     } else if scrub_r.contains(local_pos) && scrub_r.width > 0.0 {
                         let frac = ((local_pos.x - scrub_r.x) / scrub_r.width).clamp(0.0, 1.0);
-                        controller.update(|c| c.seek_fraction(frac));
+                        let backend = self.services.media_playback();
+                        controller.update(|c| {
+                            c.seek_fraction(frac);
+                            c.dispatch_to_backend(backend.as_ref());
+                        });
                         node.dirty |= DirtyFlags::PAINT;
                     }
                 }
@@ -1496,6 +1506,7 @@ impl WidgetTree {
                         controller.update(|c| {
                             c.scroll_y = scroll_y;
                             c.editor.set_cursor_at(byte_idx, false);
+                            c.needs_caret_reveal = true;
                         });
                     }
                     node.dirty |= DirtyFlags::PAINT;
@@ -1862,10 +1873,14 @@ impl WidgetTree {
                     }
                     WidgetKind::RichTextEditor { controller, .. } => {
                         let mut scrolled = false;
+                        let (_, text_r) = crate::media_editor::rich_editor_layout(rect);
                         controller.update(|c| {
+                            let max_off = (c.content_height - text_r.height).max(0.0);
                             let prev = c.scroll_y;
-                            c.scroll_y = (c.scroll_y - dy).max(0.0);
-                            if (c.scroll_y - prev).abs() > f32::EPSILON {
+                            let next = (c.scroll_y - dy).clamp(0.0, max_off);
+                            if max_off > 0.0 && (next - prev).abs() > f32::EPSILON {
+                                c.scroll_y = next;
+                                c.needs_caret_reveal = false;
                                 scrolled = true;
                             }
                         });
@@ -2324,6 +2339,7 @@ impl WidgetTree {
                 WidgetKind::RichTextEditor { controller, .. } => {
                     let mut next_text: Option<String> = None;
                     controller.update(|ctrl| {
+                        ctrl.needs_caret_reveal = true;
                         let prev = ctrl.editor.text.clone();
                         match &ke.code {
                             KeyCode::Backspace if ke.modifiers.word_jump() => {
@@ -2421,8 +2437,10 @@ impl WidgetTree {
                 } => {
                     if matches!(ke.code, KeyCode::Space | KeyCode::Enter) {
                         let mut playing_now = false;
+                        let backend = self.services.media_playback();
                         controller.update(|c| {
                             c.toggle_play();
+                            c.dispatch_to_backend(backend.as_ref());
                             playing_now = c.playing;
                         });
                         if let Some(cb) = on_toggle_play.clone() {
@@ -2887,9 +2905,7 @@ impl WidgetTree {
         if let Some(clip) = copy_clip {
             self.clipboard_text = clip.clone();
             self.services.write_clipboard(&clip);
-        }
-        if let Some(rc) = copy_rich {
-            self.rich_clipboard = Some(rc);
+            self.rich_clipboard = copy_rich;
         }
 
         if activated {
