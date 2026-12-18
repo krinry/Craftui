@@ -5,8 +5,12 @@ edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
+homepage.workspace = true
+documentation = "https://docs.rs/craftui-cli"
 authors.workspace = true
 description = "CraftUI CLI (new, add, check, render, dev, build, permissions, and built-in MCP server)"
+keywords = ["cli", "gui", "mcp", "android", "wasm"]
+categories = ["command-line-utilities", "development-tools", "gui"]
 
 [[bin]]
 name = "craftui"

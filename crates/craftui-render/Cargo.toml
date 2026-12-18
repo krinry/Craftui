@@ -5,8 +5,12 @@ edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
+homepage.workspace = true
+documentation = "https://docs.rs/craftui-render"
 authors.workspace = true
 description = "Hybrid GPU (gpu-sdf / vello) and CPU (vello_cpu / tiny-skia) 2D vector renderer with strict feature gating"
+keywords = ["rendering", "wgpu", "sdf", "2d", "gui"]
+categories = ["graphics", "rendering", "gui"]
 
 [features]
 default = ["gpu-sdf", "gpu-vello", "cpu-vello", "cpu-tiny-skia"]

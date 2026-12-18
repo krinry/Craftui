@@ -5,8 +5,12 @@ edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
+homepage.workspace = true
+documentation = "https://docs.rs/craftui-platform-desktop"
 authors.workspace = true
 description = "Desktop winit, wgpu, accesskit, multi-window, and native dialog backend for CraftUI"
+keywords = ["desktop", "winit", "wgpu", "gui", "cross-platform"]
+categories = ["gui", "os"]
 
 [features]
 default = ["hot-reload", "gpu-sdf", "gpu-vello", "cpu-vello", "cpu-tiny-skia"]

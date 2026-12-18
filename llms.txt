@@ -1,18 +1,20 @@
 # CraftUI
 
-> CraftUI is a cross-platform declarative UI framework written in Rust. It draws its own native interface on Desktop (Linux, macOS, Windows), Android, and Web (WebAssembly) from a single codebase.
+> CraftUI is an MIT-licensed cross-platform declarative GUI framework written in Rust (`https://github.com/krinry/Craftui`). It renders native-feeling interfaces on Desktop (Linux, macOS, Windows), Android, iOS, and WebAssembly (WebGPU / WebGL2) from a single codebase using an instanced WGSL SDF GPU renderer (`wgpu`), Taffy layout, Parley text shaping, and fine-grained reactive signals.
 
 Interface screens are authored in `.cui` declarative files and compiled to native Rust at build time via `build.rs` (`craftui-dsl = "0.1.0"`) or interpreted for dev hot-reload. Application logic and state management are written in standard Rust (`craftui = "0.1.0"`) using a fine-grained reactive signals engine.
 
 ## Quick Links
 
+- [Repository](https://github.com/krinry/Craftui): Source code, examples (`notes`, `scancraft`, `showcase`, `craftpad`, `whiteboard`), and CI status
 - [Full LLM Context Specification](docs/llms-full.txt): Complete, dense reference for AI models and code generators
 - [Syntax Guide](docs/src/dsl/syntax-guide.md): The `.cui` language grammar, types, components, and bindings
-- [Widget Catalog](docs/src/widgets/catalog.md): Complete list of built-in layout, display, media, and interactive widgets
+- [Widget Catalog](docs/src/widgets/catalog.md): Complete list of 47+ built-in layout, display, media, and interactive widgets
 - [Reactivity and Rust](docs/src/dsl/reactivity.md): `Scope`, `Signal`, `Computed`, and component mounting
 - [UI Cookbook](docs/src/guides/cookbook.md): Production UI patterns and recipes
 - [Cheatsheet](docs/src/dsl/cheatsheet.md): One-page syntax and properties reference
-- [AI & MCP Guide](docs/src/guides/ai-and-mcp.md): Connecting Cursor, Claude, Antigravity, and MCP tools
+- [AI & MCP Guide](docs/src/guides/ai-and-mcp.md): Connecting Cursor, Claude, Antigravity, and MCP tools (`craftui mcp --stdio`)
+- [Parity & Remediation Plan](docs/src/roadmap/gap-audit-and-remediation-plan.md): Current status, benchmarks, and engineering roadmap
 
 ## Key Rules for AI Code Generators (Anti-Hallucination)
 

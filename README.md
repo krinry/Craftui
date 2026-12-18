@@ -1,10 +1,14 @@
-# CraftUI
+# CraftUI — Cross-Platform Declarative Rust GUI Framework
 
-A declarative UI framework written in Rust. One codebase draws its own
-interface on desktop (Linux, macOS, Windows), Android, iOS and the Web. MIT licensed.
+[![CI](https://github.com/krinry/Craftui/actions/workflows/ci.yml/badge.svg)](https://github.com/krinry/Craftui/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+[![Rust 1.89+](https://img.shields.io/badge/rust-1.89%2B-orange.svg)](https://www.rust-lang.org)
+[![Platforms](https://img.shields.io/badge/platforms-Linux%20%7C%20macOS%20%7C%20Windows%20%7C%20Android%20%7C%20iOS%20%7C%20WASM-brightgreen.svg)](#status)
+[![Version 0.1.0](https://img.shields.io/badge/version-0.1.0-informational.svg)](CHANGELOG.md)
 
-You describe the interface in `.cui` files, which are compiled to Rust when the
-app is built, and keep the app's logic in ordinary Rust.
+**CraftUI** is an open-source, MIT-licensed **cross-platform declarative UI framework written in Rust**. Build native-feeling user interfaces for **Desktop (Linux, macOS, Windows), Android, iOS, and WebAssembly (WebGPU / WebGL2)** from a single Rust + `.cui` codebase—powered by a custom **instanced WGSL SDF GPU renderer (`wgpu`)**, **Taffy Flexbox & CSS Grid layout**, **Parley text shaping**, and **fine-grained reactive signals**.
+
+You author screens in declarative `.cui` files compiled ahead-of-time (AOT) to type-safe Rust via `build.rs` (or hot-reloaded live during development), and keep application logic in standard Rust.
 
 ```cui
 export component Counter {
@@ -20,20 +24,29 @@ export component Counter {
 }
 ```
 
-> **Status: early.** Version 0.1.0 on crates.io. Read the [status table](#status) and the
-> [Parity & Roadmap](docs/src/roadmap/parity-and-roadmap.md) before choosing it
-> for a project.
+> **Status: early (`0.1.0`).** Read the [CI status table](#status) and the [Parity & Roadmap](docs/src/roadmap/parity-and-roadmap.md) (plus the [Gap Audit & Remediation Plan](docs/src/roadmap/gap-audit-and-remediation-plan.md)) before choosing CraftUI for production.
+
+---
+
+## Why CraftUI?
+
+- **True Single-Codebase Rust UI (No WebView Runtime Overhead):** Unlike Electron or pure WebView wrappers, CraftUI renders directly on `wgpu` (Vulkan, Metal, DirectX 12, WebGPU, WebGL2) with optional `vello` and CPU software fallbacks (`vello_cpu`, `tiny-skia`).
+- **Declarative `.cui` DSL + AOT Rust Codegen:** Expressive UI markup with typed properties, two-way bindings (`<=>`), `if` / keyed `for`, Material 3 / Cupertino / WinUI adaptive tokens, spring physics (`SpringSimulation`), and `animate` transitions—compiled at build time with zero runtime DSL parser overhead in release builds.
+- **Fine-Grained Signal Reactivity (`no tree diffing`):** `Signal`, `Computed`, `Effect`, and scoped disposal update only the widgets and layout nodes that read a changed value.
+- **Demand-Driven Event Loops:** Desktop, Android, and Web sleep when idle and wake on input, timers, or caret blinks.
+- **Built-in Mobile & Desktop Tooling:** One `craftui.toml` manifest generates Android `AndroidManifest.xml` / Gradle projects and iOS templates across 35 standardized permissions, alongside `craftui-lsp`, a VS Code extension, and a built-in **MCP server (`craftui mcp --stdio`)** for AI coding assistants.
+
+---
 
 ## Try the example app
 
-`examples/notes` is a notes app with search, pinning, an editor and saved data.
-It runs on all three platform families from the same code.
+[`examples/notes`](examples/notes) is a notes app with search, pinning, an editor, and saved data across desktop, Android, and WebAssembly:
 
 ```bash
-# Desktop
+# Desktop (Linux / macOS / Windows)
 cargo run -p craftui-example-notes --features desktop
 
-# Web: writes dist/notes-web, then serve that folder
+# Web (WebAssembly): writes dist/notes-web, then serve that folder
 cargo run -p craftui-cli -- build --platform web --release -p craftui-example-notes -o dist/notes-web
 
 # Android: writes a Gradle project, then builds the APK
@@ -42,6 +55,19 @@ gradle -p dist/notes-android assembleDebug
 ```
 
 Requirements and details are in [`examples/notes/README.md`](examples/notes/README.md).
+
+### Included Examples
+
+| Example | Focus | Directory |
+| :--- | :--- | :--- |
+| **Notes** | Search, pinning, persistence across Desktop, Web WASM & Android | [`examples/notes`](examples/notes) |
+| **ScanCraft** | Document scanner UI, image filters, `SafeArea`, `DataTable` | [`examples/scancraft`](examples/scancraft) |
+| **Showcase** | Material 3 / Cupertino / WinUI presets, glassmorphism, springs | [`examples/showcase`](examples/showcase) |
+| **Craftpad** | Experimental browser `.cui` editor + live WASM canvas | [`examples/craftpad`](examples/craftpad) |
+| **Whiteboard** | Interactive drawing & `Canvas` vector gestures | [`examples/whiteboard`](examples/whiteboard) |
+| **Todo CRUD / Settings / Counter** | State management, forms, two-way bindings, quickstarts | [`examples/todo_crud`](examples/todo_crud), [`examples/settings_form`](examples/settings_form), [`examples/counter`](examples/counter) |
+
+---
 
 ## Status
 
@@ -55,49 +81,33 @@ What the project's CI checks on every change, and what it does not.
 | macOS, Windows | Clippy with warnings denied and the whole test suite on every pull request and push. | Interactive windows, hardware media playback. |
 | iOS | `craftui-platform-ios` compiles for `aarch64-apple-ios-sim` and generated Swift templates (`AVFoundation`, UIKit, `MethodChannel`) are typechecked with `swiftc` in macOS CI. | Linking and running an `.ipa` bundle on a physical iPhone or interactive Simulator UI. |
 
-Known gaps:
+Known gaps (see the full [Gap Audit & Remediation Plan](docs/src/roadmap/gap-audit-and-remediation-plan.md)):
 
-- `crates.io` initial `0.1.0` publishing is scripted in `scripts/publish-crates.sh` and verified via `--package-check` / dry-run, awaiting maintainer `CARGO_REGISTRY_TOKEN`.
-- Editing `.cui` files while the app runs uses an interpreter (`craftui-runtime`)
-  separate from the build-time compiler (`craftui-dsl`); all built-in widgets
-  and Material 3 variants are aligned, though subtle expression edge cases can still differ.
+- `crates.io` initial `0.1.0` publishing is scripted in [`scripts/publish-crates.sh`](scripts/publish-crates.sh) and verified via `--package-check` / dry-run, awaiting maintainer `CARGO_REGISTRY_TOKEN`.
+- Editing `.cui` files while the app runs uses an interpreter (`craftui-runtime`) separate from the build-time compiler (`craftui-dsl`); all built-in widgets and Material 3 variants are aligned, though subtle expression edge cases can still differ.
 - Native media playback dispatches `dev.craftui.media` (`android.media.MediaPlayer` on Android, `AVPlayer` on iOS); desktop playback state tracks elapsed duration without bundling a heavy audio/video decoder crate.
 - The lean WebAssembly file for the notes app is about 4.1 MB before compression (~1.21 MB gzipped).
 
+---
+
 ## What is in the box
 
-- **The `.cui` language**: components, typed properties, callbacks, two-way
-  bindings (`<=>`), `if` / `for`, imports, theme tokens, `animate` blocks.
-  Errors are reported at build time with file and line.
-- **Reactive state**: signals, computed values and effects. Only the parts of
-  the interface that read a changed value are updated.
-- **Widgets**: layout (`Row`, `Column`, `Stack`, `Grid`, `ScrollView`,
-  `SafeArea`), text and input (`Text`, `TextInput`, `TextArea`, `Checkbox`,
-  `Switch`, `Slider`, `Select`), lists (`VirtualList`, `VirtualGrid`,
-  `DataTable`), overlays (`Modal`, `BottomSheet`, `ToastHost`), `Canvas`, and a
-  Material-style component library written in `.cui`.
-- **Rendering**: a GPU renderer on `wgpu`, an optional Vello renderer, and CPU
-  renderers for machines without a GPU and for tests.
-- **Themes**: light, dark, AMOLED and high-contrast token sets.
-- **Platform services**: clipboard, file dialogs, permissions, haptics, sharing,
-  secure storage. How complete each one is differs by platform.
-- **Animations & Physics**: Closed-form analytical damped harmonic oscillator springs
-  (`SpringSimulation`, `SpringConfig::bouncy`, `snappy`, `smooth`), velocity preservation,
-  and zero numerical drift.
-- **Text & Typography**: Multilingual script shaping, inline text editor, `RichText` with
-  multi-style `TextSpan` support, and Unicode emoji detection.
-- **Craftpad**: Experimental browser editor and WASM canvas (`examples/craftpad`); the desktop studio preview remains a mockup.
-- **AI & MCP Protocol**: Native Model Context Protocol server (`craftui mcp --stdio`)
-  providing AI assistants with live `.cui` validation, widget catalog introspection, component
-  scaffolding, and headless PNG rendering.
-- **Tools**: the `craftui` command (`new`, `run`, `build`, `check`, `preview`,
-  `doctor`, `permissions`, `mcp`), a language server (`craftui-lsp`), and a VS Code extension
-  in `editors/vscode` with syntax highlighting and IntelliSense snippets.
+- **The `.cui` language**: components, typed properties, callbacks, two-way bindings (`<=>`), `if` / keyed `for`, imports, theme tokens, `animate` blocks. Errors are reported at build time with file and line.
+- **Reactive state**: signals, computed values, and effects (`craftui-reactive`). Only the parts of the interface that read a changed value are updated.
+- **47+ Built-in Widgets**: layout (`Row`, `Column`, `Stack`, `Grid`, `ScrollView`, `SafeArea`, `SplitPane`), text and input (`Text`, `RichText`, `TextInput`, `TextArea`, `RichTextEditor`, `Checkbox`, `Switch`, `Slider`, `Select`, `DatePicker`, `TimePicker`), lists (`VirtualList`, `VirtualGrid`, `DataTable`, `TreeView`, `ReorderableList`), navigation & overlays (`AppBar`, `Drawer`, `Tabs`, `BottomNavBar`, `SegmentedControl`, `MenuBar`, `Modal`, `BottomSheet`, `ToastHost`), `Canvas`, `CustomShader`, and Material-style components.
+- **Hybrid GPU & CPU Rendering**: pure-WGSL instanced SDF shader (`gpu-sdf`) with Kawase backdrop blur, optional `vello` GPU compute (`gpu-vello`), and `vello_cpu` / `tiny-skia` software fallbacks.
+- **Themes & Adaptive Presets**: light, dark, AMOLED, high-contrast token sets, plus `Material3`, `Cupertino`, and `WinUi` presets and RTL layout mirroring.
+- **Animations & Physics**: Closed-form analytical damped harmonic oscillator springs (`SpringSimulation`, `SpringConfig::bouncy`, `snappy`, `smooth`), velocity preservation, and zero numerical drift.
+- **Text & Typography**: Multilingual script shaping via `parley`, inline text editor, `RichText` with multi-style `TextSpan` support, and bundled 65 KB `Vera.ttf` fallback font.
+- **AI & MCP Protocol**: Native Model Context Protocol server (`craftui mcp --stdio`) providing AI assistants with live `.cui` validation, widget catalog introspection, component scaffolding, and headless PNG rendering.
+- **Tools**: the `craftui` CLI (`new`, `run`, `build`, `check`, `preview`, `doctor`, `permissions`, `mcp`), a language server (`craftui-lsp`), and a VS Code extension in [`editors/vscode`](editors/vscode) with syntax highlighting and IntelliSense snippets.
+
+---
 
 ## Start a project
 
 ```bash
-# Install the CraftUI CLI from crates.io:
+# Install the CraftUI CLI from crates.io (once published) or from source:
 cargo install craftui-cli craftui-lsp
 
 # Create a new app:
@@ -106,6 +116,7 @@ cd my_app
 ```
 
 Or install from source if developing the framework:
+
 ```bash
 git clone https://github.com/krinry/Craftui
 cd Craftui
@@ -122,6 +133,28 @@ craftui check ui/main.cui     # validate the interface file
 craftui run --platform desktop
 ```
 
+---
+
+## Workspace Crates
+
+| Crate | Purpose |
+| :--- | :--- |
+| [`craftui`](crates/craftui) | Unified user-facing facade & feature flags (`desktop`, `android`, `ios`, `web`, `web-lean`) |
+| [`craftui-core`](crates/craftui-core) | Geometry, colors, styles, events, themes, permissions, i18n, plugin `MethodChannel` |
+| [`craftui-reactive`](crates/craftui-reactive) | Generational `SlotMap` signals, `Computed`, `Effect`, `Scope`, timers |
+| [`craftui-layout`](crates/craftui-layout) | Dirty-tracked `taffy` Flexbox & CSS Grid bridge, `SafeArea`, RTL |
+| [`craftui-text`](crates/craftui-text) | `parley` + `fontique` shaping, LRU layout cache, `TextEditorState` |
+| [`craftui-render`](crates/craftui-render) | `PaintScene`, `gpu-sdf` WGSL renderer, `gpu-vello`, `vello_cpu`, `tiny-skia` |
+| [`craftui-a11y`](crates/craftui-a11y) | Incremental `accesskit` semantic tree synchronization |
+| [`craftui-widgets`](crates/craftui-widgets) | Retained `WidgetTree`, 47 widget kinds, `GestureArena`, `Router`, animations |
+| [`craftui-dsl`](crates/craftui-dsl) | `.cui` lexer (`logos`), lossless CST (`rowan`), validator, AOT Rust codegen |
+| [`craftui-runtime`](crates/craftui-runtime) | Dev-mode hot-reload `.cui` interpreter |
+| [`craftui-macros`](crates/craftui-macros) | `cui!` inline Rust proc-macro & `#[component]` |
+| [`craftui-platform-*`](crates/craftui-platform-desktop) | Platform shells for Desktop, Android, iOS, and WebAssembly |
+| [`craftui-cli`](tools/craftui-cli) / [`craftui-lsp`](tools/craftui-lsp) | CLI bundler/MCP server and `.cui` Language Server |
+
+---
+
 ## Documentation
 
 The book is in [`docs/`](docs/src/SUMMARY.md):
@@ -135,26 +168,25 @@ The book is in [`docs/`](docs/src/SUMMARY.md):
 - [Building the notes app](docs/src/guides/notes-app.md)
 - [UI Cookbook & Recipes](docs/src/guides/cookbook.md)
 - [Developing with AI & MCP](docs/src/guides/ai-and-mcp.md)
-- Platform guides: [desktop](docs/src/platforms/linux-desktop.md),
-  [Android](docs/src/platforms/android-on-linux.md),
-  [Web](docs/src/platforms/web.md)
+- [Parity & Roadmap](docs/src/roadmap/parity-and-roadmap.md) & [Gap Audit & Remediation Plan](docs/src/roadmap/gap-audit-and-remediation-plan.md)
+- Platform guides: [desktop](docs/src/platforms/linux-desktop.md), [Android](docs/src/platforms/android-on-linux.md), [Web](docs/src/platforms/web.md)
 
-Every `cui` example in the documentation is compiled by the test suite, so the
-examples stay valid as the language changes.
+Every `cui` example in the documentation is compiled by the test suite, so the examples stay valid as the language changes.
 
-Design notes and plans written before and during development are in
-[`docs/design/`](docs/design/README.md). They describe intent and are not always
-accurate about the current code; where they disagree with the book, the book is
-right.
+Design notes and plans written before and during development are in [`docs/design/`](docs/design/README.md). They describe intent and are not always accurate about the current code; where they disagree with the book, the book is right.
+
+---
 
 ## AI & MCP Support
 
 CraftUI is designed so developers and AI agents can write and inspect code with confidence:
 
-- **[`llms.txt`](llms.txt) & [`docs/llms-full.txt`](docs/llms-full.txt)**: Standardized LLM context specification for Claude, ChatGPT, Gemini, and DeepSeek.
-- **`.cursorrules` & `.github/copilot-instructions.md`**: Zero-configuration prompt instructions for Cursor, Windsurf, and Copilot that enforce `.cui` grammar and prevent web/JSX hallucinations.
+- **[`llms.txt`](llms.txt) & [`docs/llms-full.txt`](docs/llms-full.txt)**: Standardized LLM context specification for AI coding assistants.
+- **`.cursorrules` & `.github/copilot-instructions.md`**: Zero-configuration prompt instructions enforcing `.cui` grammar and preventing HTML/JSX hallucinations.
 - **Model Context Protocol (MCP)**: Connect AI coding agents directly to CraftUI tooling (`craftui check --json`, live preview, permissions audit). Read the [AI & MCP Guide](docs/src/guides/ai-and-mcp.md).
 - **Autonomous Agent Skill**: Built-in skill in [`.agents/skills/craftui/SKILL.md`](.agents/skills/craftui/SKILL.md) for agentic engineering workflows.
+
+---
 
 ## Developing CraftUI
 
@@ -164,10 +196,8 @@ cargo clippy --workspace --all-targets --locked -- -D warnings
 cargo test --workspace --locked
 ```
 
-See [`CONTRIBUTING.md`](CONTRIBUTING.md) for the layout of the repository and
-[`CHANGELOG.md`](CHANGELOG.md) for recent changes.
+See [`CONTRIBUTING.md`](CONTRIBUTING.md) for the layout of the repository and [`CHANGELOG.md`](CHANGELOG.md) for recent changes.
 
 ## License
 
-[MIT](LICENSE). Dependencies under GPL, LGPL or AGPL are not accepted; CI
-enforces this with `cargo deny`.
+[MIT](LICENSE). Dependencies under GPL, LGPL or AGPL are not accepted; CI enforces this with `cargo deny`.

@@ -168,11 +168,16 @@ pub fn emit_web_bundle(out_dir: &Path, app_name: &str, built_wasm: Option<&Path>
 
     let safe_title = xml_escape(app_name);
     let index_html = format!(
-        r#"<!doctype html>
+        r##"<!doctype html>
 <html lang="en">
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="description" content="{safe_title} — Built with CraftUI, a cross-platform declarative Rust & WebAssembly GUI framework." />
+  <meta name="theme-color" content="#0b0e14" />
+  <meta property="og:type" content="website" />
+  <meta property="og:title" content="{safe_title} — CraftUI" />
+  <meta property="og:description" content="{safe_title} running on WebAssembly via CraftUI." />
   <title>{safe_title} — CraftUI</title>
   <style>
     html, body {{
@@ -218,7 +223,7 @@ pub fn emit_web_bundle(out_dir: &Path, app_name: &str, built_wasm: Option<&Path>
   </script>
 </body>
 </html>
-"#
+"##
     );
 
     let readme = format!(

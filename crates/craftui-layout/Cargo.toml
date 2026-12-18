@@ -5,8 +5,12 @@ edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
+homepage.workspace = true
+documentation = "https://docs.rs/craftui-layout"
 authors.workspace = true
 description = "Taffy-backed Flexbox, CSS Grid, Stack, SafeArea, and RTL layout engine for CraftUI"
+keywords = ["layout", "flexbox", "css-grid", "taffy", "gui"]
+categories = ["gui"]
 
 [lints]
 workspace = true

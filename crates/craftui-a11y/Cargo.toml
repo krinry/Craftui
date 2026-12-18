@@ -5,8 +5,12 @@ edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
+homepage.workspace = true
+documentation = "https://docs.rs/craftui-a11y"
 authors.workspace = true
 description = "AccessKit semantic accessibility tree synchronization and action routing for CraftUI"
+keywords = ["accessibility", "a11y", "accesskit", "screen-reader", "gui"]
+categories = ["accessibility", "gui"]
 
 [lints]
 workspace = true

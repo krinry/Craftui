@@ -22,6 +22,7 @@
 
 # AI & Tooling
 - [Developing with AI & MCP](guides/ai-and-mcp.md)
+- [SEO & Discoverability](guides/seo-and-discoverability.md)
 
 # Platform Guides
 - [Desktop](platforms/linux-desktop.md)

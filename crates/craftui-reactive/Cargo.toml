@@ -5,8 +5,12 @@ edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
+homepage.workspace = true
+documentation = "https://docs.rs/craftui-reactive"
 authors.workspace = true
 description = "Fine-grained generational arena signal reactivity engine for CraftUI"
+keywords = ["reactive", "signals", "state", "ui", "gui"]
+categories = ["gui", "rust-patterns"]
 
 [lints]
 workspace = true

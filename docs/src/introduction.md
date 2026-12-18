@@ -1,16 +1,14 @@
 # Introduction to CraftUI
 
-**CraftUI** is a cross-platform GUI framework written in Rust. It is at an early stage: version 0.1.0, with an API that will change.
+**CraftUI** is a cross-platform declarative **GUI framework written in Rust** for **Desktop (Linux, macOS, Windows), Android, iOS, and WebAssembly**. It is at an early stage (`v0.1.0`), with APIs still evolving.
 
 CraftUI aims to provide:
-1. **GPU rendering with a CPU fallback:** 2D vector and text rendering through WGPU (Vulkan, DirectX 12, Metal, WebGPU), with software rasterizers for machines without a usable GPU.
-2. **One codebase for desktop, Android and the Web:** all three can be built from a Linux machine. iOS support exists in the source tree but is not built or tested in CI.
-3. **A declarative UI language (`.cui`):** concise markup with fine-grained reactivity, two-way bindings and animations, compiled to Rust at build time.
-4. **One manifest for packaging:** `craftui.toml` holds the app id, version and permissions, and the CLI generates the Android project from it.
+1. **GPU rendering with a CPU fallback:** 2D vector and text rendering through WGPU (`gpu-sdf` instanced SDF shader and optional `vello` on Vulkan, DirectX 12, Metal, WebGPU, WebGL2), with `vello_cpu` and `tiny-skia` software rasterizers for machines without a usable GPU.
+2. **One codebase for desktop, Android, iOS, and the Web:** Desktop, Android, and WebAssembly can all be built from a Linux host; iOS templates compile and typecheck in macOS CI (`aarch64-apple-ios-sim` + `swiftc`).
+3. **A declarative UI language (`.cui`):** concise markup with fine-grained signals, two-way bindings (`<=>`), `if` / keyed `for`, and spring/tween animations, compiled to native Rust at build time.
+4. **One manifest for packaging:** `craftui.toml` holds the app id, version, and 35 standardized mobile/web permissions, and the CLI generates Android Gradle projects and iOS templates from it.
 
-What is verified today, and how, is listed in the repository README. Binary
-sizes measured in CI for the notes example are about 6.2 MB for the WebAssembly
-module and 8.9 MB for the Android `arm64-v8a` library, both before compression.
+What is verified today, and how, is listed in the repository README. Lean WebAssembly builds for the notes example measure about **4.1 MB raw (~1.21 MB gzipped)** (see [Status](../../README.md#status)).
 
 ---
 

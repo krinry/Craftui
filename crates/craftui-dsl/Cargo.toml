@@ -5,8 +5,12 @@ edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
+homepage.workspace = true
+documentation = "https://docs.rs/craftui-dsl"
 authors.workspace = true
 description = ".cui declarative DSL lexer (logos), lossless CST (rowan), semantic validator, and Rust AOT codegen"
+keywords = ["dsl", "compiler", "codegen", "ui", "declarative"]
+categories = ["gui", "compilers", "parser-implementations", "development-tools::build-utils"]
 
 [lints]
 workspace = true

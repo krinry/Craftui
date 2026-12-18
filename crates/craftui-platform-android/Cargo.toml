@@ -5,8 +5,12 @@ edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
+homepage.workspace = true
+documentation = "https://docs.rs/craftui-platform-android"
 authors.workspace = true
 description = "Android GameActivity, JNI, GPU/CPU rendering, permissions, and MethodChannel backend for CraftUI"
+keywords = ["android", "game-activity", "jni", "mobile", "gui"]
+categories = ["gui", "os::android-apis"]
 
 [lib]
 crate-type = ["lib", "cdylib"]

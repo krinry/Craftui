@@ -5,8 +5,13 @@ edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
+homepage.workspace = true
+documentation = "https://docs.rs/craftui"
+readme = "README.md"
 authors.workspace = true
 description = "Cross-platform declarative UI framework in Rust with fine-grained signals, .cui DSL, and GPU/CPU rendering"
+keywords = ["gui", "ui", "cross-platform", "declarative", "wgpu"]
+categories = ["gui", "graphics", "rendering", "wasm"]
 
 [features]
 default = [

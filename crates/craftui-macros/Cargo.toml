@@ -5,8 +5,12 @@ edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
+homepage.workspace = true
+documentation = "https://docs.rs/craftui-macros"
 authors.workspace = true
 description = "cui! inline declarative proc-macro and #[component] attribute macro for CraftUI"
+keywords = ["proc-macro", "macros", "ui", "declarative", "gui"]
+categories = ["gui", "development-tools::procedural-macro-helpers"]
 
 [lints]
 workspace = true

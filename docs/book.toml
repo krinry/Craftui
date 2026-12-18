@@ -4,6 +4,7 @@ language = "en"
 multilingual = false
 src = "src"
 title = "The CraftUI Book"
+description = "Official documentation for CraftUI: a cross-platform declarative Rust GUI framework for Desktop, Android, iOS, and WebAssembly powered by wgpu, Taffy, Parley, and fine-grained signals."
 
 [output.html]
 git-repository-url = "https://github.com/krinry/Craftui"

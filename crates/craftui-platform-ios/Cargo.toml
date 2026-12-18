@@ -5,8 +5,12 @@ edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
+homepage.workspace = true
+documentation = "https://docs.rs/craftui-platform-ios"
 authors.workspace = true
 description = "iOS C-ABI host, Metal surface hook, permissions, and MethodChannel backend for CraftUI"
+keywords = ["ios", "uikit", "metal", "mobile", "gui"]
+categories = ["gui", "os::ios-apis"]
 
 [features]
 default = ["gpu-sdf", "gpu-vello", "cpu-vello", "cpu-tiny-skia"]

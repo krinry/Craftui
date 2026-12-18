@@ -17,9 +17,18 @@
     "craftui",
     "cui",
     "rust",
+    "gui",
     "ui",
     "declarative",
-    "hot-reload"
+    "cross-platform",
+    "hot-reload",
+    "wgpu",
+    "webassembly",
+    "android",
+    "lsp",
+    "language-server",
+    "mcp",
+    "snippets"
   ],
   "main": "./extension.js",
   "activationEvents": [

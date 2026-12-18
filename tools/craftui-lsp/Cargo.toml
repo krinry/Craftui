@@ -5,8 +5,12 @@ edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
+homepage.workspace = true
+documentation = "https://docs.rs/craftui-lsp"
 authors.workspace = true
 description = "Language Server Protocol (tower-lsp) implementation for CraftUI .cui files"
+keywords = ["lsp", "language-server", "ide", "dsl", "gui"]
+categories = ["development-tools", "gui"]
 
 [lints]
 workspace = true

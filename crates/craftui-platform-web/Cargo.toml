@@ -5,8 +5,12 @@ edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
+homepage.workspace = true
+documentation = "https://docs.rs/craftui-platform-web"
 authors.workspace = true
 description = "WebAssembly (wasm-bindgen) Canvas/WebGPU/Canvas2D runner and DOM event bridge for CraftUI"
+keywords = ["wasm", "webassembly", "webgpu", "canvas", "gui"]
+categories = ["gui", "wasm"]
 
 [features]
 default = ["gpu-sdf", "cpu-tiny-skia"]
