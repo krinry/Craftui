@@ -1,0 +1,23 @@
+name: Feature Request
+description: Propose a new widget, platform capability, DSL feature, or rendering improvement
+title: "[Feature]: "
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem / Use Case
+      description: Describe the UI or platform use case you want to solve.
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed Design / API
+      description: How would this look in `.cui` or Rust?
+  - type: checkboxes
+    id: license_check
+    attributes:
+      label: Permissive License Policy
+      options:
+        - label: Any suggested dependencies are MIT / Apache-2.0 / BSD-compatible (no GPL/LGPL/AGPL)
