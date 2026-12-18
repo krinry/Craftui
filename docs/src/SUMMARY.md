@@ -34,6 +34,11 @@
 
 # Project Status
 - [Parity & Roadmap](roadmap/parity-and-roadmap.md)
+- [Gap Audit & Remediation Plan](roadmap/gap-audit-and-remediation-plan.md)
+  - [Mobile (Android & iOS) Spec](roadmap/spec-mobile-android-ios.md)
+  - [Desktop, Tauri & WebView Spec](roadmap/spec-desktop-tauri-webview.md)
+  - [Rendering, Media & Text Spec](roadmap/spec-rendering-media-text.md)
+  - [DSL, Reactivity & DevTools Spec](roadmap/spec-dsl-reactivity-devtools.md)
 
 # Other Examples
 - [ScanCraft](guides/scancraft-architecture.md)

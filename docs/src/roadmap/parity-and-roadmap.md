@@ -114,3 +114,15 @@ This document provides an honest, engineering-level assessment of where **CraftU
    - Added real `android.media.MediaPlayer` and `AVFoundation.AVPlayer` handlers in generated Android `MainActivity.kt` and iOS `CraftUIPermissions.swift` CLI templates.
 3. **`v0.1.0` Release & Documentation Sync:**
    - Updated `CHANGELOG.md` and `README.md` with verified CI checks, status tables, and feature documentation.
+
+---
+
+## Next Phase — Comprehensive Gap Remediation (Post-`v0.1.0`)
+
+A full codebase audit against **Tauri 2.0**, **Flutter**, **Slint**, **Jetpack Compose**, and **SwiftUI** identified 28 verified gaps across mobile JNI/iOS bridges, desktop OS integrations, rendering/media/text, scroll/a11y UX, and `.cui` DSL/tooling. See the detailed engineering plan and workstream specifications:
+
+- [Master Gap Audit & Remediation Plan](gap-audit-and-remediation-plan.md)
+- [Track A — Mobile (Android & iOS) & Web Bridge Spec](spec-mobile-android-ios.md)
+- [Track B — Desktop OS, Tauri Parity & WebView Spec](spec-desktop-tauri-webview.md)
+- [Track C & D — Rendering, Media, Text & Scroll UX Spec](spec-rendering-media-text.md)
+- [Track E — `.cui` DSL Unification, Async Reactivity, LSP & DevTools Spec](spec-dsl-reactivity-devtools.md)
