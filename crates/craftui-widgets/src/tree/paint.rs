@@ -726,12 +726,16 @@ impl WidgetTree {
                     let pos_ratio = (offset / (content_extent - view)).clamp(0.0, 1.0);
                     match axis {
                         Axis::Vertical => {
-                            let thumb_h = view * ratio;
+                            let dragging_this =
+                                self.active_scrollbar_drag.is_some_and(|d| d.0 == id);
+                            let thick = if dragging_this { 7.0 } else { 4.0 };
+                            let thumb_h = (view * ratio).max(20.0);
                             let thumb_y = rect.y + (view - thumb_h) * pos_ratio;
+                            let alpha = if dragging_this { 0.85 } else { 0.55 };
                             scene.fill_rect(
-                                Rect::new(rect.max_x() - 6.0, thumb_y, 4.0, thumb_h),
-                                theme.text_secondary.with_alpha(0.55),
-                                CornerRadii::all(2.0),
+                                Rect::new(rect.max_x() - thick - 2.0, thumb_y, thick, thumb_h),
+                                theme.text_secondary.with_alpha(alpha),
+                                CornerRadii::all(thick * 0.5),
                             );
                         }
                         Axis::Horizontal => {

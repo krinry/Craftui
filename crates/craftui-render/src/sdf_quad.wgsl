@@ -283,6 +283,19 @@ fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
         return vec4<f32>(col.rgb * final_a, final_a);
     }
 
+    if (kind == 5) {
+        // Premultiplied RGBA color emoji / bitmap glyph atlas sample (no color0 tinting)
+        if (in.tex_uv.x < 0.0 || in.tex_uv.x > 1.0 || in.tex_uv.y < 0.0 || in.tex_uv.y > 1.0) {
+            discard;
+        }
+        let mul = clip_cov * opacity;
+        let final_a = atlas_sample.a * mul;
+        if (final_a <= 0.001) {
+            discard;
+        }
+        return vec4<f32>(atlas_sample.rgb * mul, final_a);
+    }
+
     // kind == 3: Textured image quad clipped cleanly with rounded rect SDF
     if (in.tex_uv.x < 0.0 || in.tex_uv.x > 1.0 || in.tex_uv.y < 0.0 || in.tex_uv.y > 1.0) {
         discard;

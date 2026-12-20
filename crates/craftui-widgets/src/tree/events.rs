@@ -292,6 +292,80 @@ impl WidgetTree {
 
     pub(crate) fn handle_pointer(&mut self, pe: &PointerEvent) -> bool {
         self.last_pointer_pos = Some(pe.position);
+
+        // Handle active interactive ScrollView scrollbar thumb dragging first.
+        if let Some((sv_id, start_y, start_off, view_h, content_h, thumb_h)) =
+            self.active_scrollbar_drag
+        {
+            match pe.phase {
+                PointerPhase::Move => {
+                    let next_off = crate::scroll_offset_from_thumb_drag(
+                        pe.position.y - start_y,
+                        start_off,
+                        view_h,
+                        content_h,
+                        thumb_h,
+                    );
+                    if let Some(n) = self.nodes.get_mut(sv_id)
+                        && let WidgetKind::ScrollView {
+                            offset, velocity, ..
+                        } = &mut n.kind
+                    {
+                        *offset = next_off;
+                        *velocity = 0.0;
+                        n.dirty |= DirtyFlags::PAINT;
+                    }
+                    return true;
+                }
+                PointerPhase::Up | PointerPhase::Cancel => {
+                    self.active_scrollbar_drag = None;
+                    if let Some(n) = self.nodes.get_mut(sv_id) {
+                        n.dirty |= DirtyFlags::PAINT;
+                    }
+                    return true;
+                }
+                PointerPhase::Down => {}
+            }
+        }
+        if matches!(pe.phase, PointerPhase::Down) {
+            let mut hit_thumb = None;
+            for (nid, node) in &self.nodes {
+                if node.layout.hidden || node.taffy_hidden_by_parent {
+                    continue;
+                }
+                if let WidgetKind::ScrollView {
+                    axis: Axis::Vertical,
+                    offset,
+                    content_extent,
+                    ..
+                } = &node.kind
+                {
+                    let rect = self.node_visual_rect(nid);
+                    if let Some(thumb) =
+                        crate::vertical_scrollbar_thumb(rect, *content_extent, *offset, 8.0)
+                        && thumb.inflate(4.0, 2.0).contains(pe.position)
+                    {
+                        hit_thumb = Some((
+                            nid,
+                            pe.position.y,
+                            *offset,
+                            rect.height,
+                            *content_extent,
+                            thumb.height,
+                        ));
+                        break;
+                    }
+                }
+            }
+            if let Some(drag) = hit_thumb {
+                self.active_scrollbar_drag = Some(drag);
+                if let Some(n) = self.nodes.get_mut(drag.0) {
+                    n.dirty |= DirtyFlags::PAINT;
+                }
+                return true;
+            }
+        }
+
         let mut changed = false;
         let hit = self.hit_test(pe.position);
 

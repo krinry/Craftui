@@ -338,6 +338,8 @@ pub struct WidgetTree {
     caret_next_toggle_ms: Option<u64>,
     last_caret_focused: Option<NodeId>,
     platform_view_placements: Vec<craftui_core::PlatformViewPlacement>,
+    active_scrollbar_drag: Option<(NodeId, f32, f32, f32, f32, f32)>,
+    text_selections: SecondaryMap<NodeId, crate::TextSelectionRange>,
 }
 
 impl WidgetTree {
@@ -394,6 +396,45 @@ impl WidgetTree {
             caret_next_toggle_ms: None,
             last_caret_focused: None,
             platform_view_placements: Vec::new(),
+            active_scrollbar_drag: None,
+            text_selections: SecondaryMap::new(),
+        }
+    }
+
+    /// Set the active selection range for a `Text` node (clamped safely on UTF-8 boundaries).
+    pub fn set_text_selection(&mut self, node: NodeId, range: crate::TextSelectionRange) {
+        if range.is_empty() {
+            self.text_selections.remove(node);
+        } else {
+            self.text_selections.insert(node, range);
+        }
+        if let Some(n) = self.nodes.get_mut(node) {
+            n.dirty |= DirtyFlags::PAINT;
+        }
+    }
+
+    /// Read the active selection range on a `Text` node, if any.
+    pub fn text_selection(&self, node: NodeId) -> Option<crate::TextSelectionRange> {
+        self.text_selections.get(node).copied()
+    }
+
+    /// Extract and copy the currently selected substring of a `Text` node to the clipboard.
+    pub fn copy_selected_text(&mut self, node: NodeId) -> Option<String> {
+        let sel = self.text_selections.get(node).copied()?;
+        if sel.is_empty() {
+            return None;
+        }
+        let text = match &self.nodes.get(node)?.kind {
+            WidgetKind::Text { content, .. } => content.get(),
+            _ => return None,
+        };
+        let slice = sel.slice(&text).to_string();
+        if !slice.is_empty() {
+            self.clipboard_text = slice.clone();
+            let _ = self.services.write_clipboard(&slice);
+            Some(slice)
+        } else {
+            None
         }
     }
 

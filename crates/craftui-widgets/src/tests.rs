@@ -3520,4 +3520,78 @@ fn fenwick_variable_heights_scroll_thumb_image_lru_and_text_selection() {
         focus: 4,
     };
     assert_eq!(sel.slice("hello craftui!"), "o craf");
+
+    // Live WidgetTree scrollbar thumb drag + copy_selected_text
+    let scope = Scope::root();
+    let mut tree = WidgetTree::new(scope);
+    let sv = tree.scroll_view(
+        scope,
+        Axis::Vertical,
+        LayoutStyle::column().with_size(craftui_core::px(200.0), craftui_core::px(200.0)),
+    );
+    let child = tree.container(
+        scope,
+        LayoutStyle::column()
+            .with_size(craftui_core::px(200.0), craftui_core::px(600.0))
+            .with_min_size(craftui_core::px(200.0), craftui_core::px(600.0)),
+        BoxStyle::new(),
+    );
+    let label = tree.text(scope, "Copyable CraftUI text", TextStyle::default());
+    tree.append_child(child, label);
+    tree.append_child(sv, child);
+    tree.set_layout(
+        sv,
+        LayoutStyle::column().with_size(craftui_core::px(200.0), craftui_core::px(200.0)),
+    );
+    tree.set_root(sv);
+    tree.layout(WindowMetrics {
+        logical_size: Size::new(200.0, 200.0),
+        scale_factor: 1.0,
+        ..Default::default()
+    });
+    // Press on the vertical scrollbar thumb near the right edge, drag down 50px, release
+    assert!(tree.handle_event(&UiEvent::Pointer(PointerEvent {
+        id: PointerId(1),
+        phase: PointerPhase::Down,
+        position: Point::new(194.0, 20.0),
+        button: Some(PointerButton::Primary),
+        modifiers: Modifiers::default(),
+        is_touch: false,
+        timestamp_ms: 0,
+    })));
+    assert!(tree.handle_event(&UiEvent::Pointer(PointerEvent {
+        id: PointerId(1),
+        phase: PointerPhase::Move,
+        position: Point::new(194.0, 70.0),
+        button: Some(PointerButton::Primary),
+        modifiers: Modifiers::default(),
+        is_touch: false,
+        timestamp_ms: 16,
+    })));
+    assert!(tree.handle_event(&UiEvent::Pointer(PointerEvent {
+        id: PointerId(1),
+        phase: PointerPhase::Up,
+        position: Point::new(194.0, 70.0),
+        button: Some(PointerButton::Primary),
+        modifiers: Modifiers::default(),
+        is_touch: false,
+        timestamp_ms: 32,
+    })));
+    let scrolled = match &tree.nodes.get(sv).unwrap().kind {
+        WidgetKind::ScrollView { offset, .. } => *offset,
+        _ => 0.0,
+    };
+    assert!(
+        scrolled > 50.0,
+        "expected thumb drag to scroll ScrollView (got {scrolled})"
+    );
+
+    tree.set_text_selection(
+        label,
+        crate::TextSelectionRange {
+            anchor: 9,
+            focus: 16,
+        },
+    );
+    assert_eq!(tree.copy_selected_text(label).as_deref(), Some("CraftUI"));
 }
