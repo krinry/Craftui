@@ -559,6 +559,137 @@ pub mod wasm_runner {
             listeners.push(DomListener::attach(doc_target, "visibilitychange", vis_cb)?);
         }
 
+        // Delegate DOM drag-and-drop file events on `<canvas>` -> `UiEvent::FileDrop`.
+        {
+            let canvas_target: &EventTarget = canvas.as_ref();
+            let h_over = host_rc.clone();
+            let c_over = canvas.clone();
+            let s_over = scheduler.clone();
+            let dragover_cb = Closure::wrap(Box::new(move |ev: web_sys::Event| {
+                ev.prevent_default();
+                let rect = c_over.get_bounding_client_rect();
+                let x = js_sys::Reflect::get(&ev, &wasm_bindgen::JsValue::from_str("clientX"))
+                    .ok()
+                    .and_then(|v| v.as_f64())
+                    .unwrap_or(0.0) as f32
+                    - rect.left() as f32;
+                let y = js_sys::Reflect::get(&ev, &wasm_bindgen::JsValue::from_str("clientY"))
+                    .ok()
+                    .and_then(|v| v.as_f64())
+                    .unwrap_or(0.0) as f32
+                    - rect.top() as f32;
+                let fd = craftui_core::FileDropEvent {
+                    phase: craftui_core::FileDropPhase::Hovered,
+                    paths: Vec::new(),
+                    position: craftui_core::Point::new(x, y),
+                };
+                if h_over.borrow_mut().handle_ui_event(&UiEvent::FileDrop(fd)) {
+                    s_over.request_frame();
+                }
+            }) as Box<dyn FnMut(web_sys::Event)>);
+            listeners.push(DomListener::attach(canvas_target, "dragover", dragover_cb)?);
+
+            let h_leave = host_rc.clone();
+            let s_leave = scheduler.clone();
+            let dragleave_cb = Closure::wrap(Box::new(move |_ev: web_sys::Event| {
+                let fd = craftui_core::FileDropEvent {
+                    phase: craftui_core::FileDropPhase::Cancelled,
+                    paths: Vec::new(),
+                    position: craftui_core::Point::ZERO,
+                };
+                if h_leave.borrow_mut().handle_ui_event(&UiEvent::FileDrop(fd)) {
+                    s_leave.request_frame();
+                }
+            }) as Box<dyn FnMut(web_sys::Event)>);
+            listeners.push(DomListener::attach(
+                canvas_target,
+                "dragleave",
+                dragleave_cb,
+            )?);
+
+            let h_drop = host_rc.clone();
+            let c_drop = canvas.clone();
+            let s_drop = scheduler.clone();
+            let drop_cb = Closure::wrap(Box::new(move |ev: web_sys::Event| {
+                ev.prevent_default();
+                let rect = c_drop.get_bounding_client_rect();
+                let x = js_sys::Reflect::get(&ev, &wasm_bindgen::JsValue::from_str("clientX"))
+                    .ok()
+                    .and_then(|v| v.as_f64())
+                    .unwrap_or(0.0) as f32
+                    - rect.left() as f32;
+                let y = js_sys::Reflect::get(&ev, &wasm_bindgen::JsValue::from_str("clientY"))
+                    .ok()
+                    .and_then(|v| v.as_f64())
+                    .unwrap_or(0.0) as f32
+                    - rect.top() as f32;
+                let mut paths = Vec::new();
+                if let Ok(dt_val) =
+                    js_sys::Reflect::get(&ev, &wasm_bindgen::JsValue::from_str("dataTransfer"))
+                    && let Ok(dt) = dt_val.dyn_into::<web_sys::DataTransfer>()
+                    && let Some(files) = dt.files()
+                {
+                    for i in 0..files.length() {
+                        if let Some(f) = files.item(i) {
+                            paths.push(std::path::PathBuf::from(format!("/dropped/{}", f.name())));
+                        }
+                    }
+                }
+                let fd = craftui_core::FileDropEvent {
+                    phase: craftui_core::FileDropPhase::Dropped,
+                    paths,
+                    position: craftui_core::Point::new(x, y),
+                };
+                if h_drop.borrow_mut().handle_ui_event(&UiEvent::FileDrop(fd)) {
+                    s_drop.request_frame();
+                }
+            }) as Box<dyn FnMut(web_sys::Event)>);
+            listeners.push(DomListener::attach(canvas_target, "drop", drop_cb)?);
+        }
+
+        // Delegate ARIA `focusin` and `keydown` on `#craftui-a11y-root` so AT keeps focus synced.
+        {
+            let a11y_target: &EventTarget = a11y_root.as_ref();
+            let h_focus = host_rc.clone();
+            let s_focus = scheduler.clone();
+            let focus_cb = Closure::wrap(Box::new(move |ev: web_sys::Event| {
+                if let Some(el) = ev.target().and_then(|t| t.dyn_into::<Element>().ok())
+                    && let Some(id_str) = el.get_attribute("data-craftui-node")
+                    && let Ok(raw) = id_str.parse::<u64>()
+                {
+                    let nid = craftui_core::NodeId::from(slotmap::KeyData::from_ffi(raw));
+                    let mut h = h_focus.borrow_mut();
+                    if h.tree.nodes.contains_key(nid) {
+                        h.tree.set_focus(Some(nid), true);
+                        h.request_redraw();
+                        drop(h);
+                        s_focus.request_frame();
+                    }
+                }
+            }) as Box<dyn FnMut(web_sys::Event)>);
+            listeners.push(DomListener::attach(a11y_target, "focusin", focus_cb)?);
+
+            let h_kd = host_rc.clone();
+            let s_kd = scheduler.clone();
+            let kd_cb = Closure::wrap(Box::new(move |ev: web_sys::Event| {
+                let Ok(kev) = ev.dyn_into::<web_sys::KeyboardEvent>() else {
+                    return;
+                };
+                let key = kev.key();
+                if matches!(key.as_str(), "Enter" | " ")
+                    && let Some(el) = kev.target().and_then(|t| t.dyn_into::<Element>().ok())
+                    && let Some(id_str) = el.get_attribute("data-craftui-node")
+                    && let Ok(raw) = id_str.parse::<u64>()
+                {
+                    kev.prevent_default();
+                    if h_kd.borrow_mut().handle_a11y_click(raw) {
+                        s_kd.request_frame();
+                    }
+                }
+            }) as Box<dyn FnMut(web_sys::Event)>);
+            listeners.push(DomListener::attach(a11y_target, "keydown", kd_cb)?);
+        }
+
         let backend_slot: Rc<RefCell<WebRenderBackend>> =
             Rc::new(RefCell::new(WebRenderBackend::Pending));
         let force_2d =

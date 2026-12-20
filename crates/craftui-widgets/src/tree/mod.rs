@@ -295,6 +295,7 @@ struct VirtualListHost {
     factory: VirtualItemFactory,
     active_items: HashMap<usize, (NodeId, Scope)>,
     last_range: Option<(usize, usize)>,
+    heights: Option<crate::FenwickHeights>,
 }
 
 /// Central retained widget tree managing layout, text, reactivity, gestures, overlays, and painting.
@@ -393,6 +394,18 @@ impl WidgetTree {
             caret_next_toggle_ms: None,
             last_caret_focused: None,
             platform_view_placements: Vec::new(),
+        }
+    }
+
+    /// Update the measured height of a `VirtualList` row in `O(log N)` using its [`FenwickHeights`] index.
+    pub fn set_virtual_item_extent(&mut self, host_id: NodeId, row_index: usize, measured: f32) {
+        if let Some(host) = self.virtual_hosts.get_mut(host_id)
+            && let Some(ref mut fh) = host.heights
+        {
+            fh.set_extent(row_index, measured);
+        }
+        if let Some(n) = self.nodes.get_mut(host_id) {
+            n.dirty |= DirtyFlags::LAYOUT | DirtyFlags::PAINT;
         }
     }
 

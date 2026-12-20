@@ -718,11 +718,31 @@ impl WidgetTree {
                 Axis::Vertical => rect.height.max(extent),
                 Axis::Horizontal => rect.width.max(extent),
             };
-            let overscan_rows = 2usize;
-            let first_row =
-                ((off / extent).floor() as isize - overscan_rows as isize).max(0) as usize;
-            let last_row = (((off + viewport) / extent).ceil() as usize + overscan_rows)
-                .min(total_count.div_ceil(cols).saturating_sub(1));
+            let total_rows = total_count.div_ceil(cols);
+            if let Some(host) = self.virtual_hosts.get_mut(host_id) {
+                let needs_init = host
+                    .heights
+                    .as_ref()
+                    .is_none_or(|fh| fh.len() != total_rows);
+                if needs_init {
+                    host.heights = Some(crate::FenwickHeights::new(total_rows, extent));
+                }
+            }
+            let (first_row, last_row) = if let Some(fh) = self
+                .virtual_hosts
+                .get(host_id)
+                .and_then(|h| h.heights.as_ref())
+                && total_rows > 0
+            {
+                let (s, e) = fh.visible_range(off, viewport, 2);
+                (s, e.saturating_sub(1))
+            } else {
+                let overscan_rows = 2usize;
+                let fr = ((off / extent).floor() as isize - overscan_rows as isize).max(0) as usize;
+                let lr = (((off + viewport) / extent).ceil() as usize + overscan_rows)
+                    .min(total_rows.saturating_sub(1));
+                (fr, lr)
+            };
 
             let first_idx = (first_row * cols).min(total_count);
             let last_idx = ((last_row + 1) * cols).min(total_count);

@@ -140,18 +140,45 @@ fn emit_struct(
 
 fn emit_enum(out: &mut String, en: &EnumDecl) {
     let vis = if en.exported { "pub " } else { "" };
-    let _ = writeln!(out, "#[derive(Debug, Clone, Copy, PartialEq, Eq)]");
+    let has_payloads = en.tagged_variants.iter().any(|v| !v.fields.is_empty());
+    if !has_payloads {
+        let _ = writeln!(out, "#[derive(Debug, Clone, Copy, PartialEq, Eq)]");
+    } else {
+        let _ = writeln!(out, "#[derive(Debug, Clone, PartialEq)]");
+    }
     let _ = writeln!(out, "{vis}enum {} {{", en.name);
-    for v in &en.variants {
-        let _ = writeln!(out, "    {v},");
+    if has_payloads {
+        for v in &en.tagged_variants {
+            if v.fields.is_empty() {
+                let _ = writeln!(out, "    {},", v.name);
+            } else {
+                let tys: Vec<String> = v.fields.iter().map(map_type).collect();
+                let _ = writeln!(out, "    {}({}),", v.name, tys.join(", "));
+            }
+        }
+    } else {
+        for v in &en.variants {
+            let _ = writeln!(out, "    {v},");
+        }
     }
     let _ = writeln!(out, "}}");
     let _ = writeln!(out);
-    if let Some(first) = en.variants.first() {
+    if !has_payloads && let Some(first) = en.variants.first() {
         let _ = writeln!(out, "#[allow(clippy::derivable_impls)]");
         let _ = writeln!(out, "impl Default for {} {{", en.name);
         let _ = writeln!(out, "    fn default() -> Self {{");
         let _ = writeln!(out, "        Self::{first}");
+        let _ = writeln!(out, "    }}");
+        let _ = writeln!(out, "}}");
+        let _ = writeln!(out);
+    } else if has_payloads
+        && let Some(first) = en.tagged_variants.first()
+        && first.fields.is_empty()
+    {
+        let _ = writeln!(out, "#[allow(clippy::derivable_impls)]");
+        let _ = writeln!(out, "impl Default for {} {{", en.name);
+        let _ = writeln!(out, "    fn default() -> Self {{");
+        let _ = writeln!(out, "        Self::{}", first.name);
         let _ = writeln!(out, "    }}");
         let _ = writeln!(out, "}}");
         let _ = writeln!(out);
@@ -162,8 +189,26 @@ fn emit_enum(out: &mut String, en: &EnumDecl) {
         "    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {{"
     );
     let _ = writeln!(out, "        match self {{");
-    for v in &en.variants {
-        let _ = writeln!(out, "            Self::{v} => write!(f, {v:?}),");
+    if has_payloads {
+        for v in &en.tagged_variants {
+            if v.fields.is_empty() {
+                let _ = writeln!(
+                    out,
+                    "            Self::{} => write!(f, {:?}),",
+                    v.name, v.name
+                );
+            } else {
+                let _ = writeln!(
+                    out,
+                    "            Self::{}(..) => write!(f, {:?}),",
+                    v.name, v.name
+                );
+            }
+        }
+    } else {
+        for v in &en.variants {
+            let _ = writeln!(out, "            Self::{v} => write!(f, {v:?}),");
+        }
     }
     let _ = writeln!(out, "        }}");
     let _ = writeln!(out, "    }}");

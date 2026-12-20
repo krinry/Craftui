@@ -311,6 +311,7 @@ impl WidgetTree {
                 factory,
                 active_items: HashMap::new(),
                 last_range: None,
+                heights: None,
             },
         );
         id

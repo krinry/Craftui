@@ -127,6 +127,7 @@ pub struct AppContext {
     pub textures: TextureRegistry,
     pub services: PlatformServices,
     pub tray: crate::tray::SystemTrayHandle,
+    pub ipc_router: Arc<std::sync::Mutex<craftui_core::IpcRouter>>,
     pub(crate) launcher: WindowLauncher,
 }
 
@@ -137,6 +138,10 @@ impl AppContext {
 
     pub fn system_tray(&self) -> crate::tray::SystemTrayHandle {
         self.tray.clone()
+    }
+
+    pub fn ipc_router(&self) -> Arc<std::sync::Mutex<craftui_core::IpcRouter>> {
+        self.ipc_router.clone()
     }
 
     pub fn open_window<F>(&self, config: WindowConfig, build_ui: F) -> Result<()>
@@ -173,6 +178,10 @@ pub(crate) struct DesktopWindowState {
     pub(crate) mouse_down: bool,
     pub(crate) last_focused_was_input: bool,
     pub(crate) last_cursor: Option<WinitCursorIcon>,
+    #[cfg(feature = "webview")]
+    pub(crate) webview_host: crate::webview::DesktopWebViewHost,
+    #[cfg(feature = "native-tray")]
+    pub(crate) native_menu_bar: Option<(muda::Menu, Vec<String>, NodeId)>,
 }
 
 pub(crate) fn sync_window_cursor(state: &mut DesktopWindowState) {
@@ -429,11 +438,15 @@ impl DesktopRunner {
             );
         }
 
+        let mut router = craftui_core::IpcRouter::new();
+        router.register_platform_services(self.services.clone());
+        let ipc_router = Arc::new(std::sync::Mutex::new(router));
         let mut app_ctx = AppContext {
             dispatcher: self.dispatcher.clone(),
             textures: TextureRegistry::new(),
             services: self.services.clone(),
             tray: self.tray.clone(),
+            ipc_router: ipc_router.clone(),
             launcher: WindowLauncher {
                 proxy: self.proxy.clone(),
                 _not_send: PhantomData,
@@ -443,6 +456,7 @@ impl DesktopRunner {
         let win_id = window.id();
         root_scope.provide_context(app_ctx.launcher.clone());
         root_scope.provide_context(app_ctx.tray.clone());
+        root_scope.provide_context(ipc_router.clone());
         root_scope.provide_context(win_id);
 
         if let Some(build_fn) = builder {
@@ -470,6 +484,10 @@ impl DesktopRunner {
                 mouse_down: false,
                 last_focused_was_input: false,
                 last_cursor: None,
+                #[cfg(feature = "webview")]
+                webview_host: crate::webview::DesktopWebViewHost::new(ipc_router),
+                #[cfg(feature = "native-tray")]
+                native_menu_bar: None,
             },
         );
     }
@@ -498,6 +516,37 @@ impl DesktopRunner {
         let animating = anim_tick || state.tree.has_active_animations();
 
         state.tree.paint(&mut state.scene);
+
+        let placements = state.tree.take_platform_view_placements();
+        #[cfg(feature = "webview")]
+        if !placements.is_empty() || !state.webview_host.is_empty() {
+            if let Err(err) = state
+                .webview_host
+                .sync_placements(&state.window, &placements)
+            {
+                tracing::warn!("DesktopWebViewHost sync_placements failed: {err}");
+            }
+            state.webview_host.flush_responses();
+        }
+        #[cfg(not(feature = "webview"))]
+        let _ = placements;
+
+        #[cfg(feature = "native-tray")]
+        {
+            let native_bars = state.tree.native_menu_bars();
+            if let Some((node_id, specs)) = native_bars.into_iter().next() {
+                let needs_rebuild = state
+                    .native_menu_bar
+                    .as_ref()
+                    .is_none_or(|(_, prev, prev_id)| *prev != specs || *prev_id != node_id);
+                if needs_rebuild {
+                    let menu = crate::tray::build_native_menu_bar(&specs);
+                    state.native_menu_bar = Some((menu, specs, node_id));
+                }
+            } else {
+                state.native_menu_bar = None;
+            }
+        }
 
         #[cfg(feature = "hot-reload")]
         if let Some(spec) = state.hot_reload.as_mut() {
@@ -663,7 +712,17 @@ impl ApplicationHandler<DesktopUserEvent> for DesktopRunner {
                 }
             }
             DesktopUserEvent::TrayMenuClicked(item_id) => {
-                if self.tray.trigger_menu_item(&item_id) {
+                #[cfg_attr(not(feature = "native-tray"), allow(unused_mut))]
+                let mut handled = self.tray.trigger_menu_item(&item_id);
+                #[cfg(feature = "native-tray")]
+                for state in self.windows.values_mut() {
+                    if let Some((_, _, menu_node)) = state.native_menu_bar.as_ref()
+                        && state.tree.trigger_menu_bar_item(*menu_node, &item_id)
+                    {
+                        handled = true;
+                    }
+                }
+                if handled {
                     for state in self.windows.values() {
                         state.window.request_redraw();
                     }
