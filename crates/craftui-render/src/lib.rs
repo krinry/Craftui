@@ -7,6 +7,8 @@ pub mod glyph_raster;
 pub mod gpu_backend;
 #[cfg(feature = "gpu-sdf")]
 pub mod gpu_sdf_backend;
+#[cfg(feature = "gpu-path-tess")]
+pub mod path_tess;
 pub mod scene;
 pub mod shader;
 pub mod svg;
@@ -25,7 +27,9 @@ pub use kurbo;
 pub use scene::{PaintCommand, PaintScene};
 pub use shader::{CustomShaderDescriptor, ShaderId, ShaderRegistry};
 pub use svg::{ParsedSvgIcon, SvgShape, builtin_icon_svg, paint_svg_icon};
-pub use texture::{PixelBufferHandle, TextureHandle, TextureRegistry};
+pub use texture::{
+    ExternalTextureHandle, ExternalTextureSource, PixelBufferHandle, TextureHandle, TextureRegistry,
+};
 
 use craftui_core::{Color, Result};
 use craftui_text::TextEngine;

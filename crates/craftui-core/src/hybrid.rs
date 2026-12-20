@@ -2,11 +2,30 @@
 
 use crate::{
     BoxShadow, Color, CornerRadii, HapticStyle, Insets, Length, Permission, PlatformServices,
-    SharePayload,
+    PlatformViewId, Rect, SharePayload,
 };
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
+
+/// Kind of native OS overlay surface positioned over a [`PaintCommand::PlatformViewHole`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum PlatformViewKind {
+    NativeSurface,
+    WebView,
+}
+
+/// Per-frame positioned rectangle for a native overlay view (`PlatformView` or `HtmlView`).
+#[derive(Debug, Clone, PartialEq)]
+pub struct PlatformViewPlacement {
+    pub id: PlatformViewId,
+    pub rect: Rect,
+    pub clip_rect: Rect,
+    pub visible: bool,
+    pub kind: PlatformViewKind,
+    pub src: Option<String>,
+    pub html: Option<String>,
+}
 
 /// Injected JavaScript runtime shim providing `window.craftui` and standard `window.__TAURI__` interoperability.
 pub const CRAFTUI_TAURI_IPC_SCRIPT: &str = r#"

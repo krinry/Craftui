@@ -3,10 +3,11 @@ use crate::dom::WebClipboard;
 use crate::runner::wasm_runner;
 use craftui_core::{
     AppLifecycleEvent, BatteryState, ClipboardBackend, DeviceCapabilitiesBackend, DeviceInfo,
-    HapticStyle, HapticsBackend, NetworkStatus, Permission, PermissionBackend, PermissionStatus,
-    SecureStorageBackend, ShareBackend, SharePayload,
+    FileDialogBackend, FileDialogRequest, HapticStyle, HapticsBackend, NetworkStatus, Permission,
+    PermissionBackend, PermissionStatus, SecureStorageBackend, ShareBackend, SharePayload,
 };
 use std::collections::HashMap;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
 pub fn web_permission_descriptor(permission: &Permission) -> Option<&'static str> {
@@ -658,5 +659,212 @@ impl DeviceCapabilitiesBackend for WebDeviceCapabilities {
 
     fn battery_state(&self) -> BatteryState {
         self.bridge.battery_state()
+    }
+}
+
+/// In-memory virtual file registry staging bytes picked via browser `<input type="file">` or queued for download.
+#[derive(Clone, Debug, Default)]
+pub struct WebVirtualFiles {
+    entries: Arc<Mutex<HashMap<PathBuf, Vec<u8>>>>,
+    last_picked: Arc<Mutex<Vec<PathBuf>>>,
+}
+
+impl WebVirtualFiles {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    pub fn insert(&self, path: impl Into<PathBuf>, bytes: Vec<u8>) -> PathBuf {
+        let p = path.into();
+        if let Ok(mut guard) = self.entries.lock() {
+            guard.insert(p.clone(), bytes);
+        }
+        p
+    }
+
+    pub fn read(&self, path: &Path) -> Option<Vec<u8>> {
+        self.entries.lock().ok().and_then(|g| g.get(path).cloned())
+    }
+
+    pub fn remove(&self, path: &Path) -> Option<Vec<u8>> {
+        self.entries.lock().ok().and_then(|mut g| g.remove(path))
+    }
+
+    pub fn list(&self) -> Vec<PathBuf> {
+        self.entries
+            .lock()
+            .map(|g| g.keys().cloned().collect())
+            .unwrap_or_default()
+    }
+
+    pub fn set_last_picked(&self, paths: Vec<PathBuf>) {
+        if let Ok(mut guard) = self.last_picked.lock() {
+            *guard = paths;
+        }
+    }
+
+    pub fn take_last_picked(&self) -> Vec<PathBuf> {
+        self.last_picked
+            .lock()
+            .map(|mut g| std::mem::take(&mut *g))
+            .unwrap_or_default()
+    }
+}
+
+/// Format [`craftui_core::FileFilter`] extensions into an HTML `<input type="file" accept="...">` string.
+pub fn file_filters_to_accept_attr(filters: &[craftui_core::FileFilter]) -> String {
+    let mut parts = Vec::new();
+    for filter in filters {
+        for ext in &filter.extensions {
+            let trimmed = ext.trim().trim_start_matches('.');
+            if trimmed.is_empty() || trimmed == "*" {
+                return String::new();
+            }
+            let token = format!(".{}", trimmed.to_ascii_lowercase());
+            if !parts.contains(&token) {
+                parts.push(token);
+            }
+        }
+    }
+    parts.join(",")
+}
+
+/// Browser file picker backed by hidden `<input type="file">`, `Blob` downloads (`<a download>`),
+/// and [`WebVirtualFiles`] staging.
+#[derive(Clone, Debug, Default)]
+pub struct WebFileDialog {
+    vfs: WebVirtualFiles,
+}
+
+impl WebFileDialog {
+    pub fn new(vfs: WebVirtualFiles) -> Self {
+        Self { vfs }
+    }
+
+    pub fn vfs(&self) -> &WebVirtualFiles {
+        &self.vfs
+    }
+
+    /// Trigger a browser `<input type="file">` picker asynchronously, staging chosen file bytes
+    /// into [`WebVirtualFiles`] and invoking `on_selected` with their virtual paths.
+    #[cfg(target_arch = "wasm32")]
+    pub fn pick_open_file_async(
+        &self,
+        request: &FileDialogRequest,
+        on_selected: impl FnOnce(Vec<PathBuf>) + 'static,
+    ) {
+        use wasm_bindgen::JsCast;
+        use wasm_bindgen::closure::Closure;
+        let Some(doc) = web_sys::window().and_then(|w| w.document()) else {
+            on_selected(Vec::new());
+            return;
+        };
+        let Ok(el) = doc.create_element("input") else {
+            on_selected(Vec::new());
+            return;
+        };
+        let Ok(input) = el.dyn_into::<web_sys::HtmlInputElement>() else {
+            on_selected(Vec::new());
+            return;
+        };
+        input.set_type("file");
+        input.set_multiple(request.multiple);
+        let accept = file_filters_to_accept_attr(&request.filters);
+        if !accept.is_empty() {
+            input.set_accept(&accept);
+        }
+        let _ = input.style().set_property("display", "none");
+        if let Some(body) = doc.body() {
+            let _ = body.append_child(&input);
+        }
+
+        let vfs = self.vfs.clone();
+        let input_for_cb = input.clone();
+        let on_selected = std::rc::Rc::new(std::cell::RefCell::new(Some(on_selected)));
+        let cb = Closure::<dyn FnMut()>::new(move || {
+            let vfs = vfs.clone();
+            let input_el = input_for_cb.clone();
+            let on_sel = on_selected.clone();
+            wasm_bindgen_futures::spawn_local(async move {
+                let mut picked = Vec::new();
+                if let Some(files) = input_el.files() {
+                    let count = files.length();
+                    for i in 0..count {
+                        if let Some(file) = files.item(i) {
+                            let name = file.name();
+                            let vpath = PathBuf::from(format!("/uploads/{name}"));
+                            if let Ok(buf_val) =
+                                wasm_bindgen_futures::JsFuture::from(file.array_buffer()).await
+                            {
+                                let bytes = js_sys::Uint8Array::new(&buf_val).to_vec();
+                                vfs.insert(vpath.clone(), bytes);
+                                picked.push(vpath);
+                            }
+                        }
+                    }
+                }
+                vfs.set_last_picked(picked.clone());
+                input_el.remove();
+                if let Some(f) = on_sel.borrow_mut().take() {
+                    f(picked);
+                }
+                wasm_runner::request_all_frames();
+            });
+        });
+        input.set_onchange(Some(cb.as_ref().unchecked_ref()));
+        cb.forget();
+        input.click();
+    }
+
+    /// Trigger a browser `<a download>` for `bytes` with `file_name` and return its virtual path.
+    #[cfg(target_arch = "wasm32")]
+    pub fn trigger_download(&self, file_name: &str, bytes: &[u8]) -> Option<PathBuf> {
+        use wasm_bindgen::JsCast;
+        let window = web_sys::window()?;
+        let doc = window.document()?;
+        let arr = js_sys::Uint8Array::from(bytes);
+        let parts = js_sys::Array::of1(&arr);
+        let blob = web_sys::Blob::new_with_u8_array_sequence(&parts).ok()?;
+        let url = web_sys::Url::create_object_url_with_blob(&blob).ok()?;
+        let el = doc.create_element("a").ok()?;
+        let anchor = el.dyn_into::<web_sys::HtmlAnchorElement>().ok()?;
+        anchor.set_href(&url);
+        anchor.set_download(file_name);
+        let _ = anchor.style().set_property("display", "none");
+        if let Some(body) = doc.body() {
+            let _ = body.append_child(&anchor);
+            anchor.click();
+            anchor.remove();
+        }
+        let _ = web_sys::Url::revoke_object_url(&url);
+        let vpath = PathBuf::from(format!("/downloads/{file_name}"));
+        self.vfs.insert(vpath.clone(), bytes.to_vec());
+        Some(vpath)
+    }
+}
+
+impl FileDialogBackend for WebFileDialog {
+    fn open_files(&self, #[allow(unused_variables)] request: &FileDialogRequest) -> Vec<PathBuf> {
+        let staged = self.vfs.take_last_picked();
+        if !staged.is_empty() {
+            return staged;
+        }
+        #[cfg(target_arch = "wasm32")]
+        self.pick_open_file_async(request, |_| {});
+        Vec::new()
+    }
+
+    fn save_file(&self, request: &FileDialogRequest) -> Option<PathBuf> {
+        let name = request
+            .default_name
+            .as_deref()
+            .filter(|s| !s.trim().is_empty())
+            .unwrap_or("download.bin");
+        let vpath = PathBuf::from(format!("/downloads/{name}"));
+        #[cfg(target_arch = "wasm32")]
+        if let Some(bytes) = self.vfs.read(&vpath) {
+            return self.trigger_download(name, &bytes);
+        }
+        Some(vpath)
     }
 }

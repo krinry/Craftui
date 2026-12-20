@@ -227,6 +227,7 @@ pub mod wasm_runner {
         a11y_root: &Element,
         nodes: &[WebAriaNode],
         last_snapshot: &RefCell<Vec<WebAriaNode>>,
+        dom_nodes: &RefCell<std::collections::HashMap<u64, Element>>,
         canvas_rect_left: f32,
         canvas_rect_top: f32,
     ) {
@@ -235,46 +236,63 @@ pub mod wasm_runner {
         }
         *last_snapshot.borrow_mut() = nodes.to_vec();
         let root_node: &web_sys::Node = a11y_root.as_ref();
-        root_node.set_text_content(None);
+        let mut live = dom_nodes.borrow_mut();
+        let mut keep = std::collections::HashSet::with_capacity(nodes.len());
 
         for item in nodes {
-            let tag = match item.raw_role {
-                A11yRole::Button | A11yRole::Tab => "button",
-                A11yRole::TextInput | A11yRole::MultilineTextInput => "input",
-                _ => "div",
+            keep.insert(item.id);
+            let el = if let Some(existing) = live.get(&item.id) {
+                existing.clone()
+            } else {
+                let tag = match item.raw_role {
+                    A11yRole::Button | A11yRole::Tab => "button",
+                    A11yRole::TextInput | A11yRole::MultilineTextInput => "input",
+                    _ => "div",
+                };
+                let Ok(created) = document.create_element(tag) else {
+                    continue;
+                };
+                let _ = created.set_attribute("data-craftui-node", &item.id.to_string());
+                let _ = root_node.append_child(created.as_ref());
+                live.insert(item.id, created.clone());
+                created
             };
-            let Ok(el) = document.create_element(tag) else {
-                continue;
-            };
-            let _ = el.set_attribute("data-craftui-node", &item.id.to_string());
+
             let _ = el.set_attribute("role", item.role);
-            if let Some(ref label) = item.label {
-                let _ = el.set_attribute("aria-label", label);
-            }
-            if let Some(ref val) = item.value {
-                let _ = el.set_attribute("aria-valuetext", val);
-            }
+            let set_opt_attr = |name: &str, val: Option<&str>| {
+                if let Some(v) = val {
+                    let _ = el.set_attribute(name, v);
+                } else {
+                    let _ = el.remove_attribute(name);
+                }
+            };
+            set_opt_attr("aria-label", item.label.as_deref());
+            set_opt_attr("aria-valuetext", item.value.as_deref());
             if let Some(num) = item.numeric_value {
                 let _ = el.set_attribute("aria-valuenow", &format!("{num:.2}"));
+            } else {
+                let _ = el.remove_attribute("aria-valuenow");
             }
             if let Some(min) = item.min_value {
                 let _ = el.set_attribute("aria-valuemin", &format!("{min:.2}"));
+            } else {
+                let _ = el.remove_attribute("aria-valuemin");
             }
             if let Some(max) = item.max_value {
                 let _ = el.set_attribute("aria-valuemax", &format!("{max:.2}"));
+            } else {
+                let _ = el.remove_attribute("aria-valuemax");
             }
-            if let Some(checked) = item.checked {
-                let _ = el.set_attribute("aria-checked", if checked { "true" } else { "false" });
-            }
-            if item.disabled {
-                let _ = el.set_attribute("aria-disabled", "true");
-            }
-            if item.raw_role == A11yRole::Alert {
-                let _ = el.set_attribute("aria-live", "polite");
-            }
-            if item.focusable || item.focused {
-                let _ = el.set_attribute("tabindex", "0");
-            }
+            set_opt_attr(
+                "aria-checked",
+                item.checked.map(|c| if c { "true" } else { "false" }),
+            );
+            set_opt_attr("aria-disabled", item.disabled.then_some("true"));
+            set_opt_attr(
+                "aria-live",
+                (item.raw_role == A11yRole::Alert).then_some("polite"),
+            );
+            set_opt_attr("tabindex", (item.focusable || item.focused).then_some("0"));
             if let Some(hel) = el.dyn_ref::<HtmlElement>() {
                 let st = hel.style();
                 let _ = st.set_property("position", "fixed");
@@ -284,7 +302,18 @@ pub mod wasm_runner {
                 let _ = st.set_property("height", &format!("{}px", item.rect.height.max(1.0)));
                 let _ = st.set_property("pointer-events", "none");
             }
-            let _ = root_node.append_child(el.as_ref());
+        }
+
+        // Remove only stale nodes that vanished from the accessibility snapshot.
+        let stale: Vec<u64> = live
+            .keys()
+            .copied()
+            .filter(|id| !keep.contains(id))
+            .collect();
+        for id in stale {
+            if let Some(el) = live.remove(&id) {
+                el.remove();
+            }
         }
     }
 
@@ -421,6 +450,9 @@ pub mod wasm_runner {
         let is_composing = Rc::new(Cell::new(false));
         let last_cursor = Rc::new(Cell::new("default"));
         let last_aria_snapshot = Rc::new(RefCell::new(Vec::<WebAriaNode>::new()));
+        let aria_dom_nodes = Rc::new(RefCell::new(
+            std::collections::HashMap::<u64, Element>::new(),
+        ));
 
         let pointer_listeners = Rc::new(RefCell::new(attach_pointer_listeners(
             &canvas,
@@ -611,6 +643,7 @@ pub mod wasm_runner {
         let hidden_raf = hidden_input.clone();
         let a11y_raf = a11y_root.clone();
         let last_aria_raf = last_aria_snapshot;
+        let aria_dom_raf = aria_dom_nodes;
         let last_cursor_raf = last_cursor;
         let sync_hash = config.sync_url_hash;
         let mut last_ts_ms = window_raf.performance().map(|p| p.now()).unwrap_or(0.0);
@@ -680,6 +713,7 @@ pub mod wasm_runner {
                     &a11y_raf,
                     &aria_nodes,
                     &last_aria_raf,
+                    &aria_dom_raf,
                     bcr.left() as f32,
                     bcr.top() as f32,
                 );

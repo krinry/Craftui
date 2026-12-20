@@ -25,7 +25,7 @@ pub use services::{
     ANDROID_PERMISSION_GRANTED, AndroidBridgeState, AndroidDeviceCapabilities,
     AndroidFileDialogBridge, AndroidHapticsBackend, AndroidPermissionBackend,
     AndroidPlatformCommand, AndroidSecureStorage, AndroidShareBackend, active_android_bridge,
-    set_active_android_bridge,
+    file_filters_to_mime_types, set_active_android_bridge,
 };
 
 #[cfg(all(target_os = "android", feature = "builtin-main"))]

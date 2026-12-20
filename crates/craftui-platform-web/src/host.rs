@@ -25,6 +25,7 @@ pub struct WebAppHost {
     route_bridge: Option<RouteBridge>,
     last_synced_hash: Option<String>,
     pub clipboard_cache: Arc<Mutex<String>>,
+    pub virtual_files: WebVirtualFiles,
     pub bridge: Arc<WebBridgeState>,
     needs_redraw: bool,
 }
@@ -36,9 +37,11 @@ impl WebAppHost {
         let clipboard_cache = Arc::new(Mutex::new(String::new()));
         let clipboard = WebClipboard::new(clipboard_cache.clone());
         let bridge = Arc::new(WebBridgeState::new());
+        let virtual_files = WebVirtualFiles::new();
         tree.set_platform_services(
             PlatformServices::in_memory()
                 .with_clipboard(clipboard.clone())
+                .with_file_dialog(WebFileDialog::new(virtual_files.clone()))
                 .with_permissions(WebPermissionBackend::new(bridge.clone()))
                 .with_haptics(WebHapticsBackend)
                 .with_share(WebShareBackend::new(clipboard))
@@ -59,6 +62,7 @@ impl WebAppHost {
             route_bridge: None,
             last_synced_hash: None,
             clipboard_cache,
+            virtual_files,
             bridge,
             needs_redraw: true,
         }

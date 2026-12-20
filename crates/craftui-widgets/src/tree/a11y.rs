@@ -17,6 +17,22 @@ impl WidgetTree {
             .build_incremental_update(root, self.focused, &snaps)
     }
 
+    /// Build a flattened platform-neutral accessibility snapshot for Android TalkBack & iOS VoiceOver.
+    pub fn build_a11y_flat_snapshot(&self) -> Vec<craftui_a11y::A11yFlatNode> {
+        let Some(root) = self.root else {
+            return Vec::new();
+        };
+        let mut snaps = Vec::new();
+        self.collect_a11y_recursive(root, &mut snaps, &mut HashSet::new());
+        craftui_a11y::flatten_a11y_snapshot(&snaps, self.focused)
+    }
+
+    /// Serialize the current flattened accessibility tree to UTF-8 JSON for JNI / C-ABI bridges.
+    pub fn build_a11y_snapshot_json(&self) -> String {
+        let flat = self.build_a11y_flat_snapshot();
+        serde_json::to_string(&flat).unwrap_or_else(|_| "[]".to_string())
+    }
+
     pub(crate) fn collect_a11y_recursive(
         &self,
         id: NodeId,

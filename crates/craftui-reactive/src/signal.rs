@@ -104,6 +104,19 @@ impl<T: 'static> Signal<T> {
         untrack(|| self.get())
     }
 
+    /// Create a thread-safe [`SignalSender<T>`] (`Send + Sync + Clone`) that delivers updates onto
+    /// the UI thread via [`crate::ui_dispatcher`].
+    pub fn sender(self) -> SignalSender<T>
+    where
+        T: Send + 'static,
+    {
+        SignalSender {
+            key: self.key,
+            dispatcher: crate::ui_dispatcher(),
+            _marker: PhantomData,
+        }
+    }
+
     pub fn set(self, value: T) {
         self.update(|slot| *slot = value);
     }
@@ -200,5 +213,44 @@ impl<T: 'static> ReadSignal<T> {
             _marker: PhantomData,
         }
         .bind_node(node, flags);
+    }
+}
+
+/// Thread-safe (`Send + Sync + Clone`) handle allowing background worker threads or async tasks
+/// to push updates back to a UI-thread [`Signal<T>`] via [`craftui_core::UiDispatcher`].
+pub struct SignalSender<T: Send + 'static> {
+    key: SignalKey,
+    dispatcher: craftui_core::UiDispatcher,
+    _marker: PhantomData<fn(T)>,
+}
+
+// SAFETY: `SignalKey` is a plain generational integer index and `UiDispatcher` is `Send + Sync`.
+// Mutations are always posted onto the UI thread through `UiDispatcher::post`.
+unsafe impl<T: Send + 'static> Send for SignalSender<T> {}
+unsafe impl<T: Send + 'static> Sync for SignalSender<T> {}
+
+impl<T: Send + 'static> Clone for SignalSender<T> {
+    fn clone(&self) -> Self {
+        Self {
+            key: self.key,
+            dispatcher: self.dispatcher.clone(),
+            _marker: PhantomData,
+        }
+    }
+}
+
+impl<T: Send + 'static> SignalSender<T> {
+    /// Post a new value onto the UI thread to update the target signal if it is still alive.
+    pub fn send(&self, value: T) {
+        let key = self.key;
+        self.dispatcher.post(move || {
+            let sig = Signal::<T> {
+                key,
+                _marker: PhantomData,
+            };
+            if sig.is_alive() {
+                sig.set(value);
+            }
+        });
     }
 }

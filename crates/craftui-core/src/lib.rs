@@ -25,15 +25,15 @@ pub use color::Color;
 pub use dispatch::{TimerHandle, UiDispatcher, monotonic_ms, set_monotonic_ms_provider};
 pub use error::{CraftError, Result};
 pub use events::{
-    ImeEvent, KeyCode, KeyEvent, Modifiers, PointerButton, PointerEvent, PointerId, PointerPhase,
-    ScrollDelta, UiEvent,
+    FileDropEvent, FileDropPhase, ImeEvent, KeyCode, KeyEvent, Modifiers, PointerButton,
+    PointerEvent, PointerId, PointerPhase, ScrollDelta, UiEvent,
 };
 pub use geometry::{
     Breakpoint, Constraints, CornerRadii, Insets, Point, Rect, Size, Transform2D, WindowMetrics,
 };
 pub use hybrid::{
-    CRAFTUI_TAURI_IPC_SCRIPT, IpcMessage, IpcResponse, IpcRouter, ScreenKind, TailwindTokens,
-    WebViewSource,
+    CRAFTUI_TAURI_IPC_SCRIPT, IpcMessage, IpcResponse, IpcRouter, PlatformViewKind,
+    PlatformViewPlacement, ScreenKind, TailwindTokens, WebViewSource,
 };
 pub use i18n::{LocalizationCatalog, is_rtl_locale, locale_direction};
 pub use ids::{DirtyFlags, NodeId, PlatformViewId, ScopeId, TextureId};

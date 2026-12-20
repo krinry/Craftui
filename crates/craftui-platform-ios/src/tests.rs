@@ -424,3 +424,54 @@ fn ios_media_backend_dispatches_method_channel_commands_to_bridge() {
         craftui_ios_app_destroy(app);
     }
 }
+
+#[test]
+fn ios_secret_hydration_and_file_dialog_roundtrip() {
+    use craftui_core::{FileDialogRequest, FileFilter};
+    let app = craftui_ios_app_create(390.0, 844.0, 3.0);
+    unsafe {
+        let k = b"session_key";
+        let v = b"keychain_val";
+        craftui_ios_app_hydrate_secret(app, k.as_ptr(), k.len(), v.as_ptr(), v.len());
+        let host_ref = &*app;
+        assert_eq!(
+            host_ref.tree.services.get_secret("session_key"),
+            Some("keychain_val".into())
+        );
+
+        let services = host_ref.tree.services.clone();
+        let req = FileDialogRequest::open("Select Image")
+            .with_filter(FileFilter::new("Images", ["png", "jpg"]))
+            .with_multiple(true);
+        let handle = std::thread::spawn(move || services.pick_open_files(&req));
+
+        let mut req_id = None;
+        let mut buf = [0u8; 1024];
+        for _ in 0..50 {
+            let n = craftui_ios_app_poll_command_json(app, buf.as_mut_ptr(), buf.len());
+            if n > 0 {
+                let s = std::str::from_utf8(&buf[..n as usize]).unwrap();
+                if s.contains("\"open_file_dialog\"")
+                    && let Ok(v) = serde_json::from_str::<serde_json::Value>(s)
+                {
+                    assert_eq!(v["multiple"], true);
+                    req_id = v["request_id"].as_u64();
+                    break;
+                }
+            }
+            std::thread::sleep(std::time::Duration::from_millis(2));
+        }
+        let rid = req_id.expect("open_file_dialog command must be emitted");
+        let resp = br#"["/tmp/a.png","/tmp/b.jpg"]"#;
+        craftui_ios_app_deliver_file_dialog_result(app, rid, resp.as_ptr(), resp.len());
+        let picked = handle.join().unwrap();
+        assert_eq!(
+            picked,
+            vec![
+                std::path::PathBuf::from("/tmp/a.png"),
+                std::path::PathBuf::from("/tmp/b.jpg"),
+            ]
+        );
+        craftui_ios_app_destroy(app);
+    }
+}

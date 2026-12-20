@@ -69,7 +69,10 @@ impl MediaPlaybackBackend for AndroidExoPlayerBackend {
                     state: MediaPlaybackState {
                         playing: autoplay,
                         position_secs: 0.0,
-                        duration_secs: 120.0,
+                        duration_secs: 0.0,
+                        duration_known: false,
+                        buffering: true,
+                        error: None,
                         volume: 1.0,
                         muted: false,
                     },
@@ -93,8 +96,12 @@ impl MediaPlaybackBackend for AndroidExoPlayerBackend {
                 if player.state.playing != playing {
                     if player.state.playing {
                         let elapsed = player.last_update.elapsed().as_secs_f32();
-                        player.state.position_secs =
-                            (player.state.position_secs + elapsed).min(player.state.duration_secs);
+                        let next = player.state.position_secs + elapsed;
+                        player.state.position_secs = if player.state.duration_known {
+                            next.min(player.state.duration_secs)
+                        } else {
+                            next
+                        };
                     }
                     player.state.playing = playing;
                     player.last_update = std::time::Instant::now();
@@ -114,7 +121,11 @@ impl MediaPlaybackBackend for AndroidExoPlayerBackend {
         let mut clamped = position_secs.max(0.0);
         if let Ok(mut map) = self.players.lock() {
             if let Some(player) = map.get_mut(&id) {
-                clamped = position_secs.clamp(0.0, player.state.duration_secs);
+                clamped = if player.state.duration_known {
+                    position_secs.clamp(0.0, player.state.duration_secs)
+                } else {
+                    position_secs.max(0.0)
+                };
                 player.state.position_secs = clamped;
                 player.last_update = std::time::Instant::now();
             }
@@ -162,7 +173,7 @@ impl MediaPlaybackBackend for AndroidExoPlayerBackend {
     fn get_state(&self, id: PlatformViewId) -> Option<MediaPlaybackState> {
         let mut map = self.players.lock().ok()?;
         let player = map.get_mut(&id)?;
-        if player.state.playing {
+        if player.state.playing && player.state.duration_known {
             let elapsed = player.last_update.elapsed().as_secs_f32();
             player.state.position_secs =
                 (player.state.position_secs + elapsed).min(player.state.duration_secs);
@@ -184,6 +195,33 @@ impl MediaPlaybackBackend for AndroidExoPlayerBackend {
                 "closePlayer",
                 serde_json::json!({ "id": id.raw_id() }),
             );
+        }
+    }
+}
+
+impl AndroidExoPlayerBackend {
+    /// Apply real playback telemetry reported by ExoPlayer / `MediaPlayer` callbacks.
+    pub fn update_telemetry(
+        &self,
+        id: PlatformViewId,
+        position_secs: f32,
+        duration_secs: Option<f32>,
+        playing: bool,
+        buffering: bool,
+        error: Option<String>,
+    ) {
+        if let Ok(mut map) = self.players.lock()
+            && let Some(player) = map.get_mut(&id)
+        {
+            player.state.position_secs = position_secs.max(0.0);
+            if let Some(dur) = duration_secs {
+                player.state.duration_secs = dur.max(0.0);
+                player.state.duration_known = dur > 0.0;
+            }
+            player.state.playing = playing;
+            player.state.buffering = buffering;
+            player.state.error = error;
+            player.last_update = std::time::Instant::now();
         }
     }
 }

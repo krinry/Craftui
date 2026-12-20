@@ -45,6 +45,11 @@ impl LanguageServer for CuiBackend {
                     ..Default::default()
                 }),
                 color_provider: Some(ColorProviderCapability::Simple(true)),
+                document_formatting_provider: Some(OneOf::Left(true)),
+                definition_provider: Some(OneOf::Left(true)),
+                references_provider: Some(OneOf::Left(true)),
+                rename_provider: Some(OneOf::Left(true)),
+                code_action_provider: Some(CodeActionProviderCapability::Simple(true)),
                 ..Default::default()
             },
             server_info: Some(ServerInfo {
@@ -84,6 +89,170 @@ impl LanguageServer for CuiBackend {
         self.client
             .publish_diagnostics(params.text_document.uri, Vec::new(), None)
             .await;
+    }
+
+    async fn formatting(&self, params: DocumentFormattingParams) -> Result<Option<Vec<TextEdit>>> {
+        let uri = &params.text_document.uri;
+        let docs = self.docs.read().await;
+        let Some(text) = docs.get(uri) else {
+            return Ok(None);
+        };
+        let cfg = craftui_dsl::FormatConfig {
+            indent_width: params.options.tab_size as usize,
+            line_width: 100,
+        };
+        let formatted = craftui_dsl::format_cui_source(text, &cfg);
+        if &formatted == text {
+            return Ok(Some(Vec::new()));
+        }
+        let end = offset_to_position(text, text.len());
+        Ok(Some(vec![TextEdit {
+            range: Range {
+                start: Position::new(0, 0),
+                end,
+            },
+            new_text: formatted,
+        }]))
+    }
+
+    async fn goto_definition(
+        &self,
+        params: GotoDefinitionParams,
+    ) -> Result<Option<GotoDefinitionResponse>> {
+        let uri = &params.text_document_position_params.text_document.uri;
+        let pos = params.text_document_position_params.position;
+        let docs = self.docs.read().await;
+        let Some(text) = docs.get(uri) else {
+            return Ok(None);
+        };
+        let Some(word) = word_at_position(text, pos) else {
+            return Ok(None);
+        };
+        let parsed = parse(text);
+        let target_span = parsed
+            .file
+            .components
+            .iter()
+            .find(|c| c.name == word)
+            .map(|c| c.span)
+            .or_else(|| {
+                parsed
+                    .file
+                    .structs
+                    .iter()
+                    .find(|s| s.name == word)
+                    .map(|s| s.span)
+            })
+            .or_else(|| {
+                parsed
+                    .file
+                    .enums
+                    .iter()
+                    .find(|e| e.name == word)
+                    .map(|e| e.span)
+            });
+        Ok(target_span.map(|sp| {
+            GotoDefinitionResponse::Scalar(Location {
+                uri: uri.clone(),
+                range: Range {
+                    start: offset_to_position(text, sp.start),
+                    end: offset_to_position(text, sp.start + word.len()),
+                },
+            })
+        }))
+    }
+
+    async fn references(&self, params: ReferenceParams) -> Result<Option<Vec<Location>>> {
+        let uri = &params.text_document_position.text_document.uri;
+        let pos = params.text_document_position.position;
+        let docs = self.docs.read().await;
+        let Some(text) = docs.get(uri) else {
+            return Ok(None);
+        };
+        let Some(word) = word_at_position(text, pos) else {
+            return Ok(None);
+        };
+        let mut out = Vec::new();
+        for (doc_uri, doc_text) in docs.iter() {
+            for (start, end) in find_ident_occurrences(doc_text, &word) {
+                out.push(Location {
+                    uri: doc_uri.clone(),
+                    range: Range {
+                        start: offset_to_position(doc_text, start),
+                        end: offset_to_position(doc_text, end),
+                    },
+                });
+            }
+        }
+        Ok(Some(out))
+    }
+
+    async fn rename(&self, params: RenameParams) -> Result<Option<WorkspaceEdit>> {
+        let uri = &params.text_document_position.text_document.uri;
+        let pos = params.text_document_position.position;
+        let docs = self.docs.read().await;
+        let Some(text) = docs.get(uri) else {
+            return Ok(None);
+        };
+        let Some(word) = word_at_position(text, pos) else {
+            return Ok(None);
+        };
+        let mut changes: HashMap<Url, Vec<TextEdit>> = HashMap::new();
+        for (doc_uri, doc_text) in docs.iter() {
+            let edits: Vec<TextEdit> = find_ident_occurrences(doc_text, &word)
+                .into_iter()
+                .map(|(start, end)| TextEdit {
+                    range: Range {
+                        start: offset_to_position(doc_text, start),
+                        end: offset_to_position(doc_text, end),
+                    },
+                    new_text: params.new_name.clone(),
+                })
+                .collect();
+            if !edits.is_empty() {
+                changes.insert(doc_uri.clone(), edits);
+            }
+        }
+        Ok(Some(WorkspaceEdit {
+            changes: Some(changes),
+            ..Default::default()
+        }))
+    }
+
+    async fn code_action(&self, params: CodeActionParams) -> Result<Option<CodeActionResponse>> {
+        let uri = &params.text_document.uri;
+        let docs = self.docs.read().await;
+        let Some(text) = docs.get(uri) else {
+            return Ok(None);
+        };
+        let mut actions = Vec::new();
+        for diag in &params.context.diagnostics {
+            if diag.message.contains(';') {
+                let mut changes = HashMap::new();
+                changes.insert(
+                    uri.clone(),
+                    vec![TextEdit {
+                        range: Range {
+                            start: diag.range.end,
+                            end: diag.range.end,
+                        },
+                        new_text: ";".to_string(),
+                    }],
+                );
+                actions.push(CodeActionOrCommand::CodeAction(CodeAction {
+                    title: "Insert missing semicolon ';'".to_string(),
+                    kind: Some(CodeActionKind::QUICKFIX),
+                    diagnostics: Some(vec![diag.clone()]),
+                    edit: Some(WorkspaceEdit {
+                        changes: Some(changes),
+                        ..Default::default()
+                    }),
+                    ..Default::default()
+                }));
+            }
+        }
+        let _ = text;
+        Ok(Some(actions))
     }
 
     async fn completion(&self, params: CompletionParams) -> Result<Option<CompletionResponse>> {
@@ -165,6 +334,57 @@ pub fn analyze_cui_document(uri: Option<&Url>, text: &str) -> Vec<Diagnostic> {
             ..Default::default()
         })
         .collect()
+}
+
+fn word_at_position(text: &str, pos: Position) -> Option<String> {
+    let line = text.lines().nth(pos.line as usize)?;
+    let col = (pos.character as usize).min(line.len());
+    let is_ident = |c: char| c.is_ascii_alphanumeric() || c == '_';
+    let mut start = col;
+    while start > 0 && !line.is_char_boundary(start) {
+        start -= 1;
+    }
+    while start > 0 {
+        let prev = line[..start].chars().next_back()?;
+        if is_ident(prev) {
+            start -= prev.len_utf8();
+        } else {
+            break;
+        }
+    }
+    let mut end = col;
+    while end < line.len() && !line.is_char_boundary(end) {
+        end += 1;
+    }
+    while end < line.len() {
+        let next = line[end..].chars().next()?;
+        if is_ident(next) {
+            end += next.len_utf8();
+        } else {
+            break;
+        }
+    }
+    (start < end).then(|| line[start..end].to_string())
+}
+
+fn find_ident_occurrences(text: &str, ident: &str) -> Vec<(usize, usize)> {
+    let mut out = Vec::new();
+    let is_ident = |c: char| c.is_ascii_alphanumeric() || c == '_';
+    let mut offset = 0;
+    while let Some(rel) = text[offset..].find(ident) {
+        let start = offset + rel;
+        let end = start + ident.len();
+        let before_ok = text[..start]
+            .chars()
+            .next_back()
+            .is_none_or(|c| !is_ident(c));
+        let after_ok = text[end..].chars().next().is_none_or(|c| !is_ident(c));
+        if before_ok && after_ok {
+            out.push((start, end));
+        }
+        offset = end;
+    }
+    out
 }
 
 pub fn extract_color_information(text: &str) -> Vec<ColorInformation> {

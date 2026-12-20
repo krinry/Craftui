@@ -1,6 +1,260 @@
 use crate::PaintScene;
 use craftui_core::{Brush, Color, Rect};
 use kurbo::{Affine, BezPath, Circle, Ellipse, Line, RoundedRect, Shape};
+use std::collections::HashMap;
+
+/// Parse an SVG `transform="..."` attribute (`translate`, `scale`, `rotate`, `matrix`).
+pub fn parse_svg_transform(spec: &str) -> Affine {
+    let mut xf = Affine::IDENTITY;
+    let mut rest = spec.trim();
+    while let Some(open) = rest.find('(') {
+        let name = rest[..open].trim().to_ascii_lowercase();
+        let after_open = &rest[open + 1..];
+        let Some(close) = after_open.find(')') else {
+            break;
+        };
+        let nums: Vec<f64> = after_open[..close]
+            .split(|c: char| c.is_ascii_whitespace() || c == ',')
+            .filter(|s| !s.is_empty())
+            .filter_map(|s| s.parse::<f64>().ok())
+            .collect();
+        let op = match name.as_str() {
+            "translate" => match nums.as_slice() {
+                [tx] => Affine::translate((*tx, 0.0)),
+                [tx, ty, ..] => Affine::translate((*tx, *ty)),
+                _ => Affine::IDENTITY,
+            },
+            "scale" => match nums.as_slice() {
+                [s] => Affine::scale(*s),
+                [sx, sy, ..] => Affine::scale_non_uniform(*sx, *sy),
+                _ => Affine::IDENTITY,
+            },
+            "rotate" => match nums.as_slice() {
+                [deg] => Affine::rotate(deg.to_radians()),
+                [deg, cx, cy, ..] => Affine::rotate_about(deg.to_radians(), (*cx, *cy)),
+                _ => Affine::IDENTITY,
+            },
+            "matrix" if nums.len() >= 6 => {
+                Affine::new([nums[0], nums[1], nums[2], nums[3], nums[4], nums[5]])
+            }
+            _ => Affine::IDENTITY,
+        };
+        xf *= op;
+        rest = after_open[close + 1..].trim_start();
+    }
+    xf
+}
+
+fn parse_inline_style(style_attr: &str) -> HashMap<String, String> {
+    let mut map = HashMap::new();
+    for pair in style_attr.split(';') {
+        if let Some((k, v)) = pair.split_once(':') {
+            let key = k.trim().to_ascii_lowercase();
+            let val = v.trim().to_string();
+            if !key.is_empty() && !val.is_empty() {
+                map.insert(key, val);
+            }
+        }
+    }
+    map
+}
+
+/// Parse an SVG document using `roxmltree` supporting recursive `<g transform="...">`,
+/// `<defs>`, `<use href="#id">`, inline `style="..."` inheritance, and `opacity`.
+pub fn parse_svg_tree(xml: &str) -> Option<ParsedSvgIcon> {
+    let doc = roxmltree::Document::parse(xml).ok()?;
+    let root = doc.root_element();
+    if !root.tag_name().name().eq_ignore_ascii_case("svg") {
+        return None;
+    }
+    let view_box = root
+        .attribute("viewBox")
+        .and_then(parse_view_box)
+        .unwrap_or_else(|| {
+            let w = root
+                .attribute("width")
+                .and_then(|s| s.trim_end_matches("px").parse::<f64>().ok())
+                .unwrap_or(24.0);
+            let h = root
+                .attribute("height")
+                .and_then(|s| s.trim_end_matches("px").parse::<f64>().ok())
+                .unwrap_or(24.0);
+            (0.0, 0.0, w, h)
+        });
+
+    let mut defs: HashMap<String, roxmltree::Node<'_, '_>> = HashMap::new();
+    for node in doc.descendants() {
+        if let Some(id) = node.attribute("id") {
+            defs.insert(id.to_string(), node);
+        }
+    }
+
+    #[derive(Clone)]
+    struct Inherited {
+        xf: Affine,
+        fill: Option<Color>,
+        stroke: Option<Color>,
+        stroke_width: f32,
+        opacity: f32,
+    }
+
+    fn walk(
+        node: roxmltree::Node<'_, '_>,
+        inh: &Inherited,
+        defs: &HashMap<String, roxmltree::Node<'_, '_>>,
+        out: &mut Vec<SvgShape>,
+        depth: usize,
+    ) {
+        if depth > 16 || !node.is_element() {
+            return;
+        }
+        let tag = node.tag_name().name();
+        if tag.eq_ignore_ascii_case("defs") || tag.eq_ignore_ascii_case("clipPath") {
+            return;
+        }
+        let style_map = node
+            .attribute("style")
+            .map(parse_inline_style)
+            .unwrap_or_default();
+        let attr_or_style = |name: &str| -> Option<&str> {
+            node.attribute(name)
+                .or_else(|| style_map.get(name).map(String::as_str))
+        };
+        let local_xf = node
+            .attribute("transform")
+            .map(parse_svg_transform)
+            .unwrap_or(Affine::IDENTITY);
+        let xf = inh.xf * local_xf;
+        let opacity = inh.opacity
+            * attr_or_style("opacity")
+                .and_then(|s| s.parse::<f32>().ok())
+                .unwrap_or(1.0)
+                .clamp(0.0, 1.0);
+        let fill = match attr_or_style("fill") {
+            Some(v) if v.eq_ignore_ascii_case("none") => None,
+            Some(v) => parse_svg_paint_color(v).or(inh.fill),
+            None => inh.fill,
+        };
+        let stroke = match attr_or_style("stroke") {
+            Some(v) if v.eq_ignore_ascii_case("none") => None,
+            Some(v) => parse_svg_paint_color(v).or(inh.stroke),
+            None => inh.stroke,
+        };
+        let stroke_width = attr_or_style("stroke-width")
+            .and_then(|s| s.trim_end_matches("px").parse::<f32>().ok())
+            .unwrap_or(inh.stroke_width);
+        let next_inh = Inherited {
+            xf,
+            fill,
+            stroke,
+            stroke_width,
+            opacity,
+        };
+
+        if tag.eq_ignore_ascii_case("use") {
+            let href = node
+                .attribute("href")
+                .or_else(|| node.attribute(("http://www.w3.org/1999/xlink", "href")));
+            if let Some(target_id) = href.and_then(|h| h.strip_prefix('#'))
+                && let Some(&target) = defs.get(target_id)
+            {
+                let dx = node
+                    .attribute("x")
+                    .and_then(|s| s.parse::<f64>().ok())
+                    .unwrap_or(0.0);
+                let dy = node
+                    .attribute("y")
+                    .and_then(|s| s.parse::<f64>().ok())
+                    .unwrap_or(0.0);
+                let mut use_inh = next_inh.clone();
+                use_inh.xf *= Affine::translate((dx, dy));
+                walk(target, &use_inh, defs, out, depth + 1);
+            }
+            return;
+        }
+
+        if tag.eq_ignore_ascii_case("g") || tag.eq_ignore_ascii_case("svg") {
+            for child in node.children() {
+                walk(child, &next_inh, defs, out, depth + 1);
+            }
+            return;
+        }
+
+        let mut path_opt: Option<BezPath> = None;
+        let num = |n: &str| node.attribute(n).and_then(|s| s.parse::<f64>().ok());
+        match tag {
+            "path" => {
+                if let Some(d) = node.attribute("d") {
+                    path_opt = BezPath::from_svg(d).ok();
+                }
+            }
+            "circle" => {
+                let cx = num("cx").unwrap_or(0.0);
+                let cy = num("cy").unwrap_or(0.0);
+                let r = num("r").unwrap_or(0.0);
+                if r > 0.0 {
+                    path_opt = Some(Circle::new((cx, cy), r).to_path(0.1));
+                }
+            }
+            "ellipse" => {
+                let cx = num("cx").unwrap_or(0.0);
+                let cy = num("cy").unwrap_or(0.0);
+                let rx = num("rx").unwrap_or(0.0);
+                let ry = num("ry").unwrap_or(0.0);
+                if rx > 0.0 && ry > 0.0 {
+                    path_opt = Some(Ellipse::new((cx, cy), (rx, ry), 0.0).to_path(0.1));
+                }
+            }
+            "rect" => {
+                let x = num("x").unwrap_or(0.0);
+                let y = num("y").unwrap_or(0.0);
+                let w = num("width").unwrap_or(0.0);
+                let h = num("height").unwrap_or(0.0);
+                let rx = num("rx").unwrap_or(0.0);
+                if w > 0.0 && h > 0.0 {
+                    path_opt = Some(RoundedRect::new(x, y, x + w, y + h, rx).to_path(0.1));
+                }
+            }
+            "line" => {
+                let x1 = num("x1").unwrap_or(0.0);
+                let y1 = num("y1").unwrap_or(0.0);
+                let x2 = num("x2").unwrap_or(0.0);
+                let y2 = num("y2").unwrap_or(0.0);
+                path_opt = Some(Line::new((x1, y1), (x2, y2)).to_path(0.1));
+            }
+            _ => {}
+        }
+        if let Some(mut path) = path_opt {
+            path.apply_affine(xf);
+            let f_op = attr_or_style("fill-opacity")
+                .and_then(|s| s.parse::<f32>().ok())
+                .unwrap_or(1.0);
+            let s_op = attr_or_style("stroke-opacity")
+                .and_then(|s| s.parse::<f32>().ok())
+                .unwrap_or(1.0);
+            out.push(SvgShape {
+                path,
+                fill: fill.map(|c| c.with_alpha((c.a as f32 / 255.0) * opacity * f_op)),
+                stroke: stroke.map(|c| c.with_alpha((c.a as f32 / 255.0) * opacity * s_op)),
+                stroke_width,
+            });
+        }
+    }
+
+    let base = Inherited {
+        xf: Affine::IDENTITY,
+        fill: root.attribute("fill").and_then(parse_svg_paint_color),
+        stroke: root.attribute("stroke").and_then(parse_svg_paint_color),
+        stroke_width: root
+            .attribute("stroke-width")
+            .and_then(|s| s.parse::<f32>().ok())
+            .unwrap_or(2.0),
+        opacity: 1.0,
+    };
+    let mut shapes = Vec::new();
+    walk(root, &base, &defs, &mut shapes, 0);
+    Some(ParsedSvgIcon { view_box, shapes })
+}
 
 /// Parsed SVG path primitive ready to transform and emit into a [`PaintScene`].
 #[derive(Debug, Clone)]

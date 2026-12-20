@@ -2,9 +2,9 @@ use accesskit_winit::Adapter as AccessKitAdapter;
 #[cfg(feature = "hot-reload")]
 use craftui_core::KeyCode;
 use craftui_core::{
-    CraftError, ImeEvent, Modifiers, NodeId, PlatformServices, Point, PointerButton, PointerEvent,
-    PointerId, PointerPhase, Result, ScrollDelta, Size, UiDispatcher, UiEvent, WindowMetrics,
-    monotonic_ms,
+    CraftError, FileDropEvent, FileDropPhase, ImeEvent, Modifiers, NodeId, PlatformServices, Point,
+    PointerButton, PointerEvent, PointerId, PointerPhase, Result, ScrollDelta, Size, UiDispatcher,
+    UiEvent, WindowMetrics, monotonic_ms,
 };
 #[cfg(feature = "hot-reload")]
 use craftui_core::{ThemeMode, ThemeTokens};
@@ -662,6 +662,20 @@ impl ApplicationHandler<DesktopUserEvent> for DesktopRunner {
                     }
                 }
             }
+            DesktopUserEvent::TrayMenuClicked(item_id) => {
+                if self.tray.trigger_menu_item(&item_id) {
+                    for state in self.windows.values() {
+                        state.window.request_redraw();
+                    }
+                }
+            }
+            DesktopUserEvent::GlobalHotkeyFired(hotkey_id) => {
+                if self.tray.dispatch_global_hotkey_id(hotkey_id) {
+                    for state in self.windows.values() {
+                        state.window.request_redraw();
+                    }
+                }
+            }
         }
     }
 
@@ -907,6 +921,36 @@ impl ApplicationHandler<DesktopUserEvent> for DesktopRunner {
             }
             WindowEvent::Focused(focused) => {
                 if state.tree.handle_event(&UiEvent::FocusChanged(focused)) {
+                    state.window.request_redraw();
+                }
+            }
+            WindowEvent::HoveredFile(path) => {
+                let ev = UiEvent::FileDrop(FileDropEvent {
+                    phase: FileDropPhase::Hovered,
+                    paths: vec![path],
+                    position: state.cursor_pos,
+                });
+                if state.tree.handle_event(&ev) {
+                    state.window.request_redraw();
+                }
+            }
+            WindowEvent::DroppedFile(path) => {
+                let ev = UiEvent::FileDrop(FileDropEvent {
+                    phase: FileDropPhase::Dropped,
+                    paths: vec![path],
+                    position: state.cursor_pos,
+                });
+                if state.tree.handle_event(&ev) {
+                    state.window.request_redraw();
+                }
+            }
+            WindowEvent::HoveredFileCancelled => {
+                let ev = UiEvent::FileDrop(FileDropEvent {
+                    phase: FileDropPhase::Cancelled,
+                    paths: Vec::new(),
+                    position: state.cursor_pos,
+                });
+                if state.tree.handle_event(&ev) {
                     state.window.request_redraw();
                 }
             }

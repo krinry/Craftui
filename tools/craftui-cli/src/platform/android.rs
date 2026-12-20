@@ -83,8 +83,33 @@ fn ndk_toolchain_bin(ndk_root: &Path) -> Option<PathBuf> {
     None
 }
 
+pub fn android_abi_to_rust_target(abi: &str) -> Result<&'static str> {
+    match abi.trim() {
+        "arm64-v8a" => Ok("aarch64-linux-android"),
+        "armeabi-v7a" => Ok("armv7-linux-androideabi"),
+        "x86_64" => Ok("x86_64-linux-android"),
+        "x86" => Ok("i686-linux-android"),
+        other => Err(CraftError::Platform(format!(
+            "unsupported Android ABI '{other}' (expected arm64-v8a, armeabi-v7a, x86_64, or x86)"
+        ))),
+    }
+}
+
+#[allow(dead_code)]
 pub fn configure_android_ndk_env(cmd: &mut Command, ndk_root: &Path) -> Option<(PathBuf, PathBuf)> {
+    configure_android_ndk_env_for_target(cmd, ndk_root, "aarch64-linux-android")
+}
+
+pub fn configure_android_ndk_env_for_target(
+    cmd: &mut Command,
+    ndk_root: &Path,
+    rust_target: &str,
+) -> Option<(PathBuf, PathBuf)> {
     let bin = ndk_toolchain_bin(ndk_root)?;
+    let clang_prefix = match rust_target {
+        "armv7-linux-androideabi" => "armv7a-linux-androideabi",
+        other => other,
+    };
     let mut best_api: Option<(u32, PathBuf, PathBuf)> = None;
     if let Ok(entries) = std::fs::read_dir(&bin) {
         for entry in entries.flatten() {
@@ -92,14 +117,14 @@ pub fn configure_android_ndk_env(cmd: &mut Command, ndk_root: &Path) -> Option<(
             let Some(fname) = p.file_name().and_then(|n| n.to_str()) else {
                 continue;
             };
-            let Some(rest) = fname.strip_prefix("aarch64-linux-android") else {
+            let Some(rest) = fname.strip_prefix(clang_prefix) else {
                 continue;
             };
             let Some(api_str) = rest.strip_suffix("-clang++") else {
                 continue;
             };
             if let Ok(api) = api_str.parse::<u32>() {
-                let cc = bin.join(format!("aarch64-linux-android{api}-clang"));
+                let cc = bin.join(format!("{clang_prefix}{api}-clang"));
                 if cc.is_file()
                     && best_api.as_ref().is_none_or(|(b, _, _)| {
                         api > *b && *b < 24 || (api >= 24 && (*b < 24 || api < *b))
@@ -112,20 +137,28 @@ pub fn configure_android_ndk_env(cmd: &mut Command, ndk_root: &Path) -> Option<(
     }
     let (_, cc, cxx) = best_api?;
     let ar = bin.join("llvm-ar");
-    if std::env::var_os("CC_aarch64_linux_android").is_none() {
-        cmd.env("CC_aarch64_linux_android", &cc);
-        cmd.env("CC_aarch64-linux-android", &cc);
+    let env_slug = rust_target.replace('-', "_");
+    let upper_slug = env_slug.to_ascii_uppercase();
+    for var in [format!("CC_{env_slug}"), format!("CC_{rust_target}")] {
+        if std::env::var_os(&var).is_none() {
+            cmd.env(var, &cc);
+        }
     }
-    if std::env::var_os("CXX_aarch64_linux_android").is_none() {
-        cmd.env("CXX_aarch64_linux_android", &cxx);
-        cmd.env("CXX_aarch64-linux-android", &cxx);
+    for var in [format!("CXX_{env_slug}"), format!("CXX_{rust_target}")] {
+        if std::env::var_os(&var).is_none() {
+            cmd.env(var, &cxx);
+        }
     }
-    if ar.is_file() && std::env::var_os("AR_aarch64_linux_android").is_none() {
-        cmd.env("AR_aarch64_linux_android", &ar);
-        cmd.env("AR_aarch64-linux-android", &ar);
+    if ar.is_file() {
+        for var in [format!("AR_{env_slug}"), format!("AR_{rust_target}")] {
+            if std::env::var_os(&var).is_none() {
+                cmd.env(var, &ar);
+            }
+        }
     }
-    if std::env::var_os("CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER").is_none() {
-        cmd.env("CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER", &cc);
+    let linker_var = format!("CARGO_TARGET_{upper_slug}_LINKER");
+    if std::env::var_os(&linker_var).is_none() {
+        cmd.env(linker_var, &cc);
     }
     Some((cc, cxx))
 }
@@ -147,9 +180,45 @@ pub fn emit_android_template_with_manifest(
     built_so: Option<&Path>,
     manifest_opt: Option<&AppManifest>,
 ) -> Result<()> {
+    let abis = vec!["arm64-v8a".to_string()];
+    let abi_sos: Vec<(String, PathBuf)> = built_so
+        .map(|p| vec![("arm64-v8a".to_string(), p.to_path_buf())])
+        .unwrap_or_default();
+    emit_android_template_with_manifest_and_abis(
+        out_dir,
+        app_name,
+        rust_lib_name,
+        &abis,
+        &abi_sos,
+        manifest_opt,
+    )
+}
+
+pub fn emit_android_template_with_manifest_and_abis(
+    out_dir: &Path,
+    app_name: &str,
+    rust_lib_name: &str,
+    abis: &[String],
+    abi_sos: &[(String, PathBuf)],
+    manifest_opt: Option<&AppManifest>,
+) -> Result<()> {
     let effective_manifest = manifest_opt
         .cloned()
         .unwrap_or_else(|| AppManifest::with_app(app_name, AppManifest::sanitize_id(app_name)));
+
+    let effective_abis: Vec<String> = if abis.is_empty() {
+        vec!["arm64-v8a".to_string()]
+    } else {
+        abis.iter()
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty())
+            .collect()
+    };
+    let abi_filters_kotlin = effective_abis
+        .iter()
+        .map(|a| format!("\"{}\"", a.replace('"', "")))
+        .collect::<Vec<_>>()
+        .join(", ");
 
     let app_display_name = xml_escape(&effective_manifest.app.name);
     let app_id = effective_manifest.app.id.clone();
@@ -160,12 +229,15 @@ pub fn emit_android_template_with_manifest(
     let permission_xml = effective_manifest.render_android_manifest_permissions_xml();
 
     let java_dir = out_dir.join("app/src/main/kotlin/dev/craftui/app");
-    let jni_dir = out_dir.join("app/src/main/jniLibs/arm64-v8a");
     let res_values_dir = out_dir.join("app/src/main/res/values");
     std::fs::create_dir_all(&java_dir)
-        .and_then(|_| std::fs::create_dir_all(&jni_dir))
         .and_then(|_| std::fs::create_dir_all(&res_values_dir))
         .map_err(|e| CraftError::Platform(format!("failed creating android dirs: {e}")))?;
+    for abi in &effective_abis {
+        let jni_dir = out_dir.join("app/src/main/jniLibs").join(abi);
+        std::fs::create_dir_all(&jni_dir)
+            .map_err(|e| CraftError::Platform(format!("failed creating jniLibs/{abi}: {e}")))?;
+    }
 
     let settings_gradle = format!(
         r#"pluginManagement {{
@@ -209,7 +281,7 @@ android {{
         versionCode = {version_code}
         versionName = "{app_version}"
         ndk {{
-            abiFilters += listOf("arm64-v8a")
+            abiFilters += listOf({abi_filters_kotlin})
         }}
     }}
 
@@ -287,7 +359,15 @@ import android.os.VibrationEffect
 import android.os.Vibrator
 import android.os.VibratorManager
 import android.provider.Settings
+import android.security.keystore.KeyGenParameterSpec
+import android.security.keystore.KeyProperties
+import android.util.Base64
 import android.view.HapticFeedbackConstants
+import java.security.KeyStore
+import javax.crypto.Cipher
+import javax.crypto.KeyGenerator
+import javax.crypto.SecretKey
+import javax.crypto.spec.GCMParameterSpec
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.biometric.BiometricManager
 import androidx.biometric.BiometricPrompt
@@ -450,15 +530,44 @@ class MainActivity : GameActivity() {{
         }}
     }}
 
-    fun showWebView() {{
+    private var overlayWebView: android.webkit.WebView? = null
+
+    fun showWebView(url: String? = null, html: String? = null, xPx: Int = 0, yPx: Int = 0, wPx: Int = -1, hPx: Int = -1) {{
         runOnUiThread {{
-            // Activate overlay WebView on demand
+            val wv = overlayWebView ?: android.webkit.WebView(this).also {{ view ->
+                view.settings.javaScriptEnabled = true
+                view.settings.domStorageEnabled = true
+                view.addJavascriptInterface(object {{
+                    @android.webkit.JavascriptInterface
+                    fun postMessage(payloadJson: String) {{
+                        try {{
+                            nativeOnMethodChannelResult(0L, true, payloadJson)
+                        }} catch (_: UnsatisfiedLinkError) {{}}
+                    }}
+                }}, "craftui_native")
+                val root = window.decorView.findViewById<android.view.ViewGroup>(android.R.id.content)
+                root.addView(view)
+                overlayWebView = view
+            }}
+            val lp = android.widget.FrameLayout.LayoutParams(
+                if (wPx > 0) wPx else android.view.ViewGroup.LayoutParams.MATCH_PARENT,
+                if (hPx > 0) hPx else android.view.ViewGroup.LayoutParams.MATCH_PARENT
+            ).apply {{
+                leftMargin = xPx
+                topMargin = yPx
+            }}
+            wv.layoutParams = lp
+            wv.visibility = android.view.View.VISIBLE
+            when {{
+                !url.isNullOrBlank() -> wv.loadUrl(url)
+                !html.isNullOrBlank() -> wv.loadDataWithBaseURL("https://craftui.local/", html, "text/html", "utf-8", null)
+            }}
         }}
     }}
 
     fun hideWebView() {{
         runOnUiThread {{
-            // Deactivate overlay WebView
+            overlayWebView?.visibility = android.view.View.GONE
         }}
     }}
 
@@ -509,6 +618,12 @@ class MainActivity : GameActivity() {{
         onNativeFileDialogResults(pendingFileRequestId, uris.map {{ it.toString() }})
     }}
 
+    private val openDirectoryLauncher = registerForActivityResult(
+        ActivityResultContracts.OpenDocumentTree()
+    ) {{ uri: Uri? ->
+        onNativeFileDialogResults(pendingFileRequestId, uri?.let {{ listOf(it.toString()) }} ?: emptyList())
+    }}
+
     private val saveFileLauncher = registerForActivityResult(
         ActivityResultContracts.CreateDocument("*/*")
     ) {{ uri: Uri? ->
@@ -518,6 +633,7 @@ class MainActivity : GameActivity() {{
     override fun onCreate(savedInstanceState: Bundle?) {{
         super.onCreate(savedInstanceState)
         instance = this
+        hydrateCraftUiSecrets()
         WindowCompat.setDecorFitsSystemWindows(window, false)
         ViewCompat.setOnApplyWindowInsetsListener(window.decorView) {{ _, insets ->
             val safe = insets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout())
@@ -525,14 +641,21 @@ class MainActivity : GameActivity() {{
             val key = "${{safe.top}},${{safe.right}},${{safe.bottom}},${{safe.left}},${{ime.bottom}}"
             if (key != lastReportedInsetsKey) {{
                 lastReportedInsetsKey = key
+                try {{
+                    nativeOnWindowInsets(safe.top, safe.right, safe.bottom, safe.left, ime.bottom)
+                }} catch (_: UnsatisfiedLinkError) {{
+                    // Native library not yet initialized
+                }}
             }}
             insets
         }}
     }}
 
     fun requestCraftUiPermissions(requestId: Long, manifestPermissions: Array<String>) {{
-        pendingPermRequestId = requestId
-        permissionLauncher.launch(manifestPermissions)
+        runOnUiThread {{
+            pendingPermRequestId = requestId
+            permissionLauncher.launch(manifestPermissions)
+        }}
     }}
 
     fun checkCraftUiPermissionGranted(manifestPermission: String): Boolean {{
@@ -540,31 +663,46 @@ class MainActivity : GameActivity() {{
     }}
 
     fun openCraftUiAppSettings() {{
-        val intent = Intent(
-            Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
-            Uri.fromParts("package", packageName, null)
-        )
-        startActivity(intent)
+        runOnUiThread {{
+            val intent = Intent(
+                Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                Uri.fromParts("package", packageName, null)
+            )
+            startActivity(intent)
+        }}
     }}
 
     fun openCraftUiDocuments(requestId: Long, mimeTypes: Array<String>) {{
-        pendingFileRequestId = requestId
-        openFilesLauncher.launch(if (mimeTypes.isEmpty()) arrayOf("*/*") else mimeTypes)
+        runOnUiThread {{
+            pendingFileRequestId = requestId
+            openFilesLauncher.launch(if (mimeTypes.isEmpty()) arrayOf("*/*") else mimeTypes)
+        }}
+    }}
+
+    fun openCraftUiDirectory(requestId: Long) {{
+        runOnUiThread {{
+            pendingFileRequestId = requestId
+            openDirectoryLauncher.launch(null)
+        }}
     }}
 
     fun saveCraftUiDocument(requestId: Long, suggestedName: String) {{
-        pendingFileRequestId = requestId
-        saveFileLauncher.launch(suggestedName)
+        runOnUiThread {{
+            pendingFileRequestId = requestId
+            saveFileLauncher.launch(suggestedName)
+        }}
     }}
 
     fun triggerCraftUiHaptic(style: String) {{
-        val view = window.decorView
-        when (style) {{
-            "selection" -> view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
-            "heavy" -> vibrateOneShot(35L, 220)
-            "medium" -> vibrateOneShot(20L, 150)
-            "success", "warning", "error" -> vibrateOneShot(28L, 180)
-            else -> vibrateOneShot(12L, 90)
+        runOnUiThread {{
+            val view = window.decorView
+            when (style) {{
+                "selection" -> view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                "heavy" -> vibrateOneShot(35L, 220)
+                "medium" -> vibrateOneShot(20L, 150)
+                "success", "warning", "error" -> vibrateOneShot(28L, 180)
+                else -> vibrateOneShot(12L, 90)
+            }}
         }}
     }}
 
@@ -581,13 +719,35 @@ class MainActivity : GameActivity() {{
         }}
     }}
 
-    fun shareCraftUiContent(title: String?, text: String?) {{
-        val send = Intent(Intent.ACTION_SEND).apply {{
-            type = "text/plain"
-            text?.let {{ putExtra(Intent.EXTRA_TEXT, it) }}
-            title?.let {{ putExtra(Intent.EXTRA_SUBJECT, it) }}
+    fun shareCraftUiContent(title: String?, text: String?, filePaths: Array<String>) {{
+        runOnUiThread {{
+            val uris = ArrayList<Uri>()
+            for (fp in filePaths) {{
+                if (fp.startsWith("content://") || fp.startsWith("file://")) {{
+                    uris.add(Uri.parse(fp))
+                }}
+            }}
+            val send = if (uris.size > 1) {{
+                Intent(Intent.ACTION_SEND_MULTIPLE).apply {{
+                    type = "*/*"
+                    putParcelableArrayListExtra(Intent.EXTRA_STREAM, uris)
+                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                }}
+            }} else if (uris.size == 1) {{
+                Intent(Intent.ACTION_SEND).apply {{
+                    type = "*/*"
+                    putExtra(Intent.EXTRA_STREAM, uris[0])
+                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                }}
+            }} else {{
+                Intent(Intent.ACTION_SEND).apply {{
+                    type = "text/plain"
+                }}
+            }}
+            text?.let {{ send.putExtra(Intent.EXTRA_TEXT, it) }}
+            title?.let {{ send.putExtra(Intent.EXTRA_SUBJECT, it) }}
+            startActivity(Intent.createChooser(send, title ?: "Share"))
         }}
-        startActivity(Intent.createChooser(send, title ?: "Share"))
     }}
 
     fun queryNetworkClassification(): Int {{
@@ -609,15 +769,79 @@ class MainActivity : GameActivity() {{
         return Pair(pct, charging)
     }}
 
+    private fun getOrCreateKeystoreKey(): SecretKey {{
+        val alias = "craftui_secure_aes_gcm_key"
+        val ks = KeyStore.getInstance("AndroidKeyStore").apply {{ load(null) }}
+        (ks.getKey(alias, null) as? SecretKey)?.let {{ return it }}
+        val keyGen = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore")
+        keyGen.init(
+            KeyGenParameterSpec.Builder(
+                alias,
+                KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT
+            )
+                .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
+                .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
+                .setKeySize(256)
+                .build()
+        )
+        return keyGen.generateKey()
+    }}
+
+    private fun encryptSecret(value: String): String {{
+        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+        cipher.init(Cipher.ENCRYPT_MODE, getOrCreateKeystoreKey())
+        val iv = Base64.encodeToString(cipher.iv, Base64.NO_WRAP)
+        val ct = Base64.encodeToString(cipher.doFinal(value.toByteArray(Charsets.UTF_8)), Base64.NO_WRAP)
+        return "$iv:$ct"
+    }}
+
+    private fun decryptSecret(encoded: String): String? {{
+        val sep = encoded.indexOf(':')
+        if (sep <= 0) return null
+        return try {{
+            val iv = Base64.decode(encoded.substring(0, sep), Base64.NO_WRAP)
+            val ct = Base64.decode(encoded.substring(sep + 1), Base64.NO_WRAP)
+            val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+            cipher.init(Cipher.DECRYPT_MODE, getOrCreateKeystoreKey(), GCMParameterSpec(128, iv))
+            String(cipher.doFinal(ct), Charsets.UTF_8)
+        }} catch (_: Exception) {{
+            null
+        }}
+    }}
+
+    private fun hydrateCraftUiSecrets() {{
+        val prefs = getSharedPreferences("craftui_secure_keystore", Context.MODE_PRIVATE)
+        val keys = ArrayList<String>()
+        val values = ArrayList<String>()
+        for ((k, raw) in prefs.all) {{
+            val encoded = raw as? String ?: continue
+            val dec = decryptSecret(encoded) ?: continue
+            keys.add(k)
+            values.add(dec)
+        }}
+        if (keys.isNotEmpty()) {{
+            try {{
+                nativeHydrateSecureEntries(keys.toTypedArray(), values.toTypedArray())
+            }} catch (_: UnsatisfiedLinkError) {{
+                // Native library not yet initialized
+            }}
+        }}
+    }}
+
     fun writeAppSecret(key: String, value: String) {{
-        getSharedPreferences("craftui_secure_cache", Context.MODE_PRIVATE)
+        val encrypted = try {{
+            encryptSecret(value)
+        }} catch (_: Exception) {{
+            return
+        }}
+        getSharedPreferences("craftui_secure_keystore", Context.MODE_PRIVATE)
             .edit()
-            .putString(key, value)
+            .putString(key, encrypted)
             .apply()
     }}
 
     fun deleteAppSecret(key: String) {{
-        getSharedPreferences("craftui_secure_cache", Context.MODE_PRIVATE)
+        getSharedPreferences("craftui_secure_keystore", Context.MODE_PRIVATE)
             .edit()
             .remove(key)
             .apply()
@@ -1000,24 +1224,122 @@ class MainActivity : GameActivity() {{
         ok: Boolean,
         payloadJson: String
     )
+
+    private external fun nativeOnWindowInsets(
+        topPx: Int,
+        rightPx: Int,
+        bottomPx: Int,
+        leftPx: Int,
+        imeBottomPx: Int
+    )
+
+    private external fun nativeHydrateSecureEntries(
+        keys: Array<String>,
+        values: Array<String>
+    )
+
+    private external fun nativeGetA11yTreeJson(): String
+
+    private external fun nativePerformA11yAction(
+        nodeId: Long,
+        action: Int,
+        text: String
+    ): Boolean
+
+    fun installTalkBackAccessibilityProvider(target: android.view.View) {{
+        target.accessibilityDelegate = object : android.view.View.AccessibilityDelegate() {{
+            override fun getAccessibilityNodeProvider(host: android.view.View): android.view.accessibility.AccessibilityNodeProvider {{
+                return object : android.view.accessibility.AccessibilityNodeProvider() {{
+                    override fun createAccessibilityNodeInfo(virtualViewId: Int): android.view.accessibility.AccessibilityNodeInfo? {{
+                        val info = if (virtualViewId == HOST_VIEW_ID) {{
+                            android.view.accessibility.AccessibilityNodeInfo.obtain(host)
+                        }} else {{
+                            android.view.accessibility.AccessibilityNodeInfo.obtain(host, virtualViewId)
+                        }}
+                        try {{
+                            val arr = org.json.JSONArray(nativeGetA11yTreeJson())
+                            if (virtualViewId == HOST_VIEW_ID) {{
+                                for (i in 0 until arr.length()) {{
+                                    val obj = arr.getJSONObject(i)
+                                    val nid = obj.getLong("id").toInt()
+                                    if (obj.isNull("parent_id")) {{
+                                        info.addChild(host, nid)
+                                    }}
+                                }}
+                                return info
+                            }}
+                            for (i in 0 until arr.length()) {{
+                                val obj = arr.getJSONObject(i)
+                                val nid = obj.getLong("id").toInt()
+                                if (nid == virtualViewId) {{
+                                    info.contentDescription = obj.optString("label", "")
+                                    info.text = obj.optString("value", "")
+                                    val role = obj.optString("role", "container")
+                                    info.className = when (role) {{
+                                        "button" -> "android.widget.Button"
+                                        "textbox", "multiline_textbox" -> "android.widget.EditText"
+                                        "checkbox" -> "android.widget.CheckBox"
+                                        "switch" -> "android.widget.Switch"
+                                        else -> "android.view.View"
+                                    }}
+                                    val flags = obj.optJSONObject("flags")
+                                    info.isFocusable = flags?.optBoolean("focusable", false) ?: false
+                                    info.isFocused = flags?.optBoolean("focused", false) ?: false
+                                    info.isClickable = role == "button" || role == "checkbox" || role == "switch"
+                                    info.isEnabled = !(flags?.optBoolean("disabled", false) ?: false)
+                                    val x = obj.optDouble("x", 0.0).toInt()
+                                    val y = obj.optDouble("y", 0.0).toInt()
+                                    val w = obj.optDouble("width", 0.0).toInt()
+                                    val h = obj.optDouble("height", 0.0).toInt()
+                                    info.setBoundsInScreen(android.graphics.Rect(x, y, x + w, y + h))
+                                    val children = obj.optJSONArray("children")
+                                    if (children != null) {{
+                                        for (c in 0 until children.length()) {{
+                                            info.addChild(host, children.getLong(c).toInt())
+                                        }}
+                                    }}
+                                    return info
+                                }}
+                            }}
+                        }} catch (_: Throwable) {{}}
+                        return info
+                    }}
+
+                    override fun performAction(virtualViewId: Int, action: Int, arguments: Bundle?): Boolean {{
+                        val txt = arguments?.getCharSequence(
+                            android.view.accessibility.AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE
+                        )?.toString() ?: ""
+                        return try {{
+                            nativePerformA11yAction(virtualViewId.toLong(), action, txt)
+                        }} catch (_: UnsatisfiedLinkError) {{
+                            false
+                        }}
+                    }}
+                }}
+            }}
+        }}
+    }}
 }}
 "#
     );
 
-    if let Some(so_path) = built_so
-        && so_path.is_file()
-    {
-        if let Ok(entries) = std::fs::read_dir(&jni_dir) {
-            for entry in entries.flatten() {
-                if entry.path().extension().is_some_and(|e| e == "so") {
-                    let _ = std::fs::remove_file(entry.path());
+    for (abi, so_path) in abi_sos {
+        if so_path.is_file() {
+            let jni_dir = out_dir.join("app/src/main/jniLibs").join(abi);
+            std::fs::create_dir_all(&jni_dir)
+                .map_err(|e| CraftError::Platform(format!("failed creating jniLibs/{abi}: {e}")))?;
+            if let Ok(entries) = std::fs::read_dir(&jni_dir) {
+                for entry in entries.flatten() {
+                    if entry.path().extension().is_some_and(|e| e == "so") {
+                        let _ = std::fs::remove_file(entry.path());
+                    }
                 }
             }
+            let target_so = jni_dir.join(format!("lib{rust_lib_name}.so"));
+            std::fs::copy(so_path, &target_so).map_err(|e| {
+                CraftError::Platform(format!("failed copying .so {}: {e}", so_path.display()))
+            })?;
         }
-        let target_so = jni_dir.join(format!("lib{rust_lib_name}.so"));
-        std::fs::copy(so_path, &target_so).map_err(|e| {
-            CraftError::Platform(format!("failed copying .so {}: {e}", so_path.display()))
-        })?;
     }
 
     std::fs::write(out_dir.join("settings.gradle.kts"), settings_gradle)

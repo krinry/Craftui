@@ -254,3 +254,39 @@ fn effect_registration_inside_batch_preserves_batch_contract() {
     // The existing effect should only have observed initial (0, 0) and final (1, 1), not intermediate (1, 0)
     assert_eq!(*observed.borrow(), vec![(0, 0), (1, 1)]);
 }
+
+#[test]
+fn signal_sender_and_spawn_resource_deliver_and_cancel() {
+    reset_runtime();
+    let disp = craftui_core::UiDispatcher::new();
+    crate::set_ui_dispatcher(disp.clone());
+    let root = Scope::root();
+    let sig = root.signal(0i32);
+    let tx = sig.sender();
+    std::thread::spawn(move || tx.send(99)).join().unwrap();
+    let _ = disp.drain();
+    assert_eq!(sig.get(), 99);
+
+    let (res, _handle) = root.spawn_resource(|cancel| {
+        if cancel.load(std::sync::atomic::Ordering::SeqCst) {
+            return Err("cancelled".into());
+        }
+        Ok(42i32)
+    });
+    for _ in 0..100 {
+        let _ = disp.drain();
+        if res.get().is_ready() {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(2));
+    }
+    assert_eq!(res.get(), crate::ResourceState::Ready(42));
+
+    let child = root.child_scope();
+    let (_cancelled_res, handle) = child.spawn_resource(|_| {
+        std::thread::sleep(std::time::Duration::from_millis(30));
+        Ok(7i32)
+    });
+    child.dispose();
+    assert!(handle.is_cancelled());
+}

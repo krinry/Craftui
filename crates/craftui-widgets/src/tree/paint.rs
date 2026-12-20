@@ -17,6 +17,7 @@ impl WidgetTree {
     /// Record [`PaintScene`] commands from the retained widget tree.
     pub fn paint(&mut self, scene: &mut PaintScene) {
         scene.clear();
+        self.platform_view_placements.clear();
         let Some(root) = self.root else {
             return;
         };
@@ -2131,16 +2132,38 @@ impl WidgetTree {
                 }
             }
             WidgetKind::PlatformView { id: pv_id } => {
+                let visible = rect.width > 0.5 && rect.height > 0.5;
+                self.platform_view_placements
+                    .push(craftui_core::PlatformViewPlacement {
+                        id: pv_id,
+                        rect,
+                        clip_rect: rect,
+                        visible,
+                        kind: craftui_core::PlatformViewKind::NativeSurface,
+                        src: None,
+                        html: None,
+                    });
                 scene.push(PaintCommand::PlatformViewHole { id: pv_id, rect });
             }
-            WidgetKind::HtmlView { .. } => {
+            WidgetKind::HtmlView { src, html, .. } => {
                 if box_style.background.is_none() {
                     scene.fill_rect(rect, theme.surface, box_style.radius);
                 }
-                scene.push(PaintCommand::PlatformViewHole {
-                    id: PlatformViewId::from_raw(rect.x as u64 ^ rect.y as u64),
-                    rect,
-                });
+                let pv_id = PlatformViewId::from_raw(slotmap::Key::data(&id).as_ffi());
+                let src_val = src.get();
+                let html_val = html.get();
+                let visible = rect.width > 0.5 && rect.height > 0.5;
+                self.platform_view_placements
+                    .push(craftui_core::PlatformViewPlacement {
+                        id: pv_id,
+                        rect,
+                        clip_rect: rect,
+                        visible,
+                        kind: craftui_core::PlatformViewKind::WebView,
+                        src: (!src_val.is_empty()).then_some(src_val),
+                        html: (!html_val.is_empty()).then_some(html_val),
+                    });
+                scene.push(PaintCommand::PlatformViewHole { id: pv_id, rect });
             }
             WidgetKind::Card { variant } => {
                 let radius = if box_style.radius == CornerRadii::ZERO {

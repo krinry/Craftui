@@ -1530,6 +1530,7 @@ impl WidgetTree {
             WidgetKind::MenuBar {
                 menus: menus.into(),
                 open_menu: None,
+                native: cfg!(target_os = "macos"),
                 on_select: on_select.map(|f| Rc::new(RefCell::new(f)) as crate::TextCallback),
             },
             LayoutStyle::default(),

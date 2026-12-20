@@ -77,6 +77,9 @@ serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
 pollster = "0.4"
 png = "0.18"
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "webp", "gif"] }
+roxmltree = "0.21"
+lyon_tessellation = "1.0"
 
 # Vector, Layout, Text, GPU, Windowing, A11y
 kurbo = "0.13.1"
@@ -101,6 +104,11 @@ objc2-foundation = { version = "0.3", default-features = false, features = ["std
 windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_System_DataExchange", "Win32_System_Memory", "Win32_UI_WindowsAndMessaging"] }
 accesskit = "0.25.2"
 accesskit_winit = "0.34.2"
+keyring = { version = "3.6", features = ["apple-native", "windows-native", "sync-secret-service", "crypto-rust"] }
+tray-icon = "0.24"
+muda = "0.19"
+global-hotkey = "0.11"
+wry = "0.57"
 
 # DSL, Macros, Runtime, Tooling
 logos = "0.16"

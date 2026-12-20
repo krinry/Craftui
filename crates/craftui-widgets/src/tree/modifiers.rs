@@ -824,6 +824,48 @@ impl WidgetTree {
         }
     }
 
+    /// Toggle whether a `MenuBar` should sync to the native OS top menu bar (e.g. macOS `NSMenu`).
+    pub fn set_menu_bar_native(&mut self, node: NodeId, is_native: bool) {
+        if let Some(n) = self.nodes.get_mut(node)
+            && let WidgetKind::MenuBar { native, .. } = &mut n.kind
+        {
+            *native = is_native;
+            n.dirty |= DirtyFlags::LAYOUT | DirtyFlags::PAINT;
+        }
+    }
+
+    /// Collect all `MenuBar` nodes requesting native OS menu-bar synchronization.
+    pub fn native_menu_bars(&self) -> Vec<(NodeId, Vec<String>)> {
+        let mut out = Vec::new();
+        for (id, node) in &self.nodes {
+            if let WidgetKind::MenuBar {
+                menus,
+                native: true,
+                ..
+            } = &node.kind
+            {
+                out.push((id, menus.get()));
+            }
+        }
+        out
+    }
+
+    /// Trigger a `MenuBar`'s `on_select` callback (e.g. from a native OS `NSMenu` / `muda` selection).
+    pub fn trigger_menu_bar_item(&mut self, node: NodeId, path: &str) -> bool {
+        let cb = self.nodes.get(node).and_then(|n| match &n.kind {
+            WidgetKind::MenuBar { on_select, .. } => on_select.clone(),
+            _ => None,
+        });
+        if let Some(cb) = cb {
+            if let Ok(mut f) = cb.try_borrow_mut() {
+                f(path.to_string());
+            }
+            true
+        } else {
+            false
+        }
+    }
+
     pub fn set_row_height(&mut self, node: NodeId, height: f32) {
         if let Some(n) = self.nodes.get_mut(node) {
             match &mut n.kind {

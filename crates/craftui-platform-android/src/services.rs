@@ -12,7 +12,7 @@ use std::time::{Duration, Instant};
 
 use jni::EnvUnowned;
 use jni::objects::{JBooleanArray, JClass, JIntArray, JObjectArray, JString};
-use jni::sys::{jboolean, jlong};
+use jni::sys::{jboolean, jint, jlong};
 
 /// Android manifest permission entry (`0 = PERMISSION_GRANTED`, `-1 = PERMISSION_DENIED`).
 pub const ANDROID_PERMISSION_GRANTED: i32 = 0;
@@ -91,6 +91,9 @@ pub struct AndroidBridgeState {
     waker: Mutex<Option<WakeCallback>>,
     request_timeout: Mutex<Duration>,
     secure_entries: Mutex<HashMap<String, String>>,
+    pending_insets: Mutex<Option<(i32, i32, i32, i32, i32)>>,
+    a11y_snapshot_json: Mutex<String>,
+    pending_a11y_actions: Mutex<VecDeque<(u64, i32, Option<String>)>>,
     pub(crate) device_info: Mutex<DeviceInfo>,
     pub(crate) network_status: Mutex<NetworkStatus>,
     pub(crate) battery_state: Mutex<BatteryState>,
@@ -124,6 +127,9 @@ impl AndroidBridgeState {
                 2_000
             })),
             secure_entries: Mutex::new(HashMap::new()),
+            pending_insets: Mutex::new(None),
+            a11y_snapshot_json: Mutex::new("[]".to_string()),
+            pending_a11y_actions: Mutex::new(VecDeque::new()),
             device_info: Mutex::new(DeviceInfo {
                 os: "Android".to_string(),
                 model: String::new(),
@@ -460,6 +466,65 @@ impl AndroidBridgeState {
         if let Ok(mut guard) = self.lifecycle_history.lock() {
             guard.push(ev);
         }
+    }
+
+    /// Store explicit `WindowInsetsCompat` values (physical px) forwarded from `MainActivity` JNI.
+    pub fn push_window_insets(
+        &self,
+        top_px: i32,
+        right_px: i32,
+        bottom_px: i32,
+        left_px: i32,
+        ime_bottom_px: i32,
+    ) {
+        if let Ok(mut guard) = self.pending_insets.lock() {
+            *guard = Some((top_px, right_px, bottom_px, left_px, ime_bottom_px));
+        }
+        self.wake_event_loop();
+    }
+
+    /// Take the latest pending `WindowInsetsCompat` update, if any.
+    pub fn take_pending_insets(&self) -> Option<(i32, i32, i32, i32, i32)> {
+        self.pending_insets.lock().ok().and_then(|mut g| g.take())
+    }
+
+    /// Populate the in-memory secret cache at startup from Android Keystore without re-emitting
+    /// `SyncSecureKey` commands back to Kotlin.
+    pub fn hydrate_secure_entries(&self, entries: Vec<(String, String)>) {
+        if let Ok(mut guard) = self.secure_entries.lock() {
+            for (k, v) in entries {
+                guard.insert(k, v);
+            }
+        }
+        self.wake_event_loop();
+    }
+
+    /// Store the latest flattened accessibility JSON snapshot for Android TalkBack (`AccessibilityNodeProvider`).
+    pub fn set_a11y_snapshot_json(&self, json: String) {
+        if let Ok(mut guard) = self.a11y_snapshot_json.lock() {
+            *guard = json;
+        }
+    }
+
+    pub fn a11y_snapshot_json(&self) -> String {
+        self.a11y_snapshot_json
+            .lock()
+            .map(|g| g.clone())
+            .unwrap_or_else(|_| "[]".to_string())
+    }
+
+    pub fn push_a11y_action(&self, node_id: u64, action: i32, text: Option<String>) {
+        if let Ok(mut guard) = self.pending_a11y_actions.lock() {
+            guard.push_back((node_id, action, text));
+        }
+        self.wake_event_loop();
+    }
+
+    pub fn drain_a11y_actions(&self) -> Vec<(u64, i32, Option<String>)> {
+        self.pending_a11y_actions
+            .lock()
+            .map(|mut g| g.drain(..).collect())
+            .unwrap_or_default()
     }
 
     pub fn lifecycle_history(&self) -> Vec<AppLifecycleEvent> {
@@ -970,4 +1035,145 @@ pub unsafe extern "system" fn Java_dev_craftui_app_MainActivity_nativeOnMethodCh
         bridge.push_method_channel_result(request_id as u64, ok, &payload);
         Ok::<(), jni::errors::Error>(())
     });
+}
+
+/// Convert [`craftui_core::FileFilter`] extensions to Android Storage Access Framework MIME types.
+pub fn file_filters_to_mime_types(filters: &[craftui_core::FileFilter]) -> Vec<String> {
+    let mut out = Vec::new();
+    for filter in filters {
+        for ext in &filter.extensions {
+            let norm = ext.trim().trim_start_matches('.').to_ascii_lowercase();
+            let mime = match norm.as_str() {
+                "*" | "" => "*/*",
+                "png" => "image/png",
+                "jpg" | "jpeg" => "image/jpeg",
+                "webp" => "image/webp",
+                "gif" => "image/gif",
+                "svg" => "image/svg+xml",
+                "pdf" => "application/pdf",
+                "txt" | "md" | "log" | "csv" => "text/plain",
+                "json" => "application/json",
+                "xml" => "application/xml",
+                "html" | "htm" => "text/html",
+                "mp3" => "audio/mpeg",
+                "wav" => "audio/wav",
+                "mp4" => "video/mp4",
+                "webm" => "video/webm",
+                "zip" => "application/zip",
+                _ => "application/octet-stream",
+            };
+            if !out.iter().any(|existing: &String| existing == mime) {
+                out.push(mime.to_string());
+            }
+        }
+    }
+    if out.is_empty() {
+        out.push("*/*".to_string());
+    }
+    out
+}
+
+/// JNI export forwarding `WindowInsetsCompat` system-bar/cutout and IME bottom insets (px) to Rust.
+///
+/// # Safety
+///
+/// Must be invoked by the JVM with valid JNI parameter handles.
+#[unsafe(no_mangle)]
+pub unsafe extern "system" fn Java_dev_craftui_app_MainActivity_nativeOnWindowInsets<'frame>(
+    _unowned_env: EnvUnowned<'frame>,
+    _class: JClass<'frame>,
+    top_px: jint,
+    right_px: jint,
+    bottom_px: jint,
+    left_px: jint,
+    ime_bottom_px: jint,
+) {
+    if let Some(bridge) = active_android_bridge() {
+        bridge.push_window_insets(top_px, right_px, bottom_px, left_px, ime_bottom_px);
+    }
+}
+
+/// JNI export hydrating persisted Android Keystore secrets into Rust's cache during `MainActivity.onCreate`.
+///
+/// # Safety
+///
+/// Must be invoked by the JVM with valid JNI parameter handles and parallel string array references.
+#[unsafe(no_mangle)]
+pub unsafe extern "system" fn Java_dev_craftui_app_MainActivity_nativeHydrateSecureEntries<
+    'frame,
+>(
+    mut unowned_env: EnvUnowned<'frame>,
+    _class: JClass<'frame>,
+    keys: JObjectArray<'frame>,
+    values: JObjectArray<'frame>,
+) {
+    let Some(bridge) = active_android_bridge() else {
+        return;
+    };
+    let _ = unowned_env.with_env(|env| {
+        let key_len = keys.len(env).unwrap_or(0);
+        let val_len = values.len(env).unwrap_or(0);
+        let count = key_len.min(val_len);
+        let mut entries = Vec::with_capacity(count);
+        for i in 0..count {
+            if let (Ok(k_obj), Ok(v_obj)) = (keys.get_element(env, i), values.get_element(env, i)) {
+                let k = unsafe { JString::from_raw(env, k_obj.into_raw()) }.to_string();
+                let v = unsafe { JString::from_raw(env, v_obj.into_raw()) }.to_string();
+                entries.push((k, v));
+            }
+        }
+        bridge.hydrate_secure_entries(entries);
+        Ok::<(), jni::errors::Error>(())
+    });
+}
+
+/// JNI export returning the flattened accessibility tree JSON snapshot to Android TalkBack.
+///
+/// # Safety
+///
+/// Must be invoked by the JVM with valid JNI parameter handles.
+#[unsafe(no_mangle)]
+pub unsafe extern "system" fn Java_dev_craftui_app_MainActivity_nativeGetA11yTreeJson<'frame>(
+    mut unowned_env: EnvUnowned<'frame>,
+    _class: JClass<'frame>,
+) -> jni::sys::jstring {
+    let json = active_android_bridge()
+        .map(|b| b.a11y_snapshot_json())
+        .unwrap_or_else(|| "[]".to_string());
+    let mut out = std::ptr::null_mut();
+    let _ = unowned_env.with_env(|env| {
+        if let Ok(s) = env.new_string(&json) {
+            out = s.into_raw();
+        }
+        Ok::<(), jni::errors::Error>(())
+    });
+    out
+}
+
+/// JNI export forwarding TalkBack `performAction` calls into Rust's `WidgetTree`.
+///
+/// # Safety
+///
+/// Must be invoked by the JVM with valid JNI parameter handles.
+#[unsafe(no_mangle)]
+pub unsafe extern "system" fn Java_dev_craftui_app_MainActivity_nativePerformA11yAction<'frame>(
+    mut unowned_env: EnvUnowned<'frame>,
+    _class: JClass<'frame>,
+    node_id: jlong,
+    action: jint,
+    text: JString<'frame>,
+) -> jboolean {
+    let Some(bridge) = active_android_bridge() else {
+        return false;
+    };
+    let mut opt_text = None;
+    let _ = unowned_env.with_env(|_env| {
+        let s = text.to_string();
+        if !s.is_empty() {
+            opt_text = Some(s);
+        }
+        Ok::<(), jni::errors::Error>(())
+    });
+    bridge.push_a11y_action(node_id as u64, action, opt_text);
+    true
 }

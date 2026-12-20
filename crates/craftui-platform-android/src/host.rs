@@ -258,6 +258,26 @@ impl AndroidHost {
         self.needs_redraw = true;
     }
 
+    /// Apply explicit `WindowInsetsCompat` system-bar/cutout and IME insets in physical pixels.
+    pub fn set_explicit_insets(
+        &mut self,
+        top_px: i32,
+        right_px: i32,
+        bottom_px: i32,
+        left_px: i32,
+        ime_bottom_px: i32,
+    ) {
+        let sf = self.tree.metrics.scale_factor.max(1.0);
+        let top = (top_px.max(0) as f32) / sf;
+        let right = (right_px.max(0) as f32) / sf;
+        let bottom = (bottom_px.max(0) as f32) / sf;
+        let left = (left_px.max(0) as f32) / sf;
+        let ime = (ime_bottom_px.max(0) as f32) / sf;
+        self.tree.metrics.safe_area = Insets::new(top, right, bottom.max(ime), left);
+        self.tree.metrics.keyboard_inset = ime;
+        self.needs_redraw = true;
+    }
+
     pub fn push_touch(
         &mut self,
         pointer_id: i32,

@@ -40,6 +40,25 @@ pub enum RemotePreviewMessage {
     },
     /// Device -> Host: Compilation, syntax, or runtime evaluation failure report.
     Error { path: String, message: String },
+    /// DevTools -> App: Request live widget tree snapshot JSON.
+    GetTreeSnapshot,
+    /// App -> DevTools: Live widget tree snapshot response.
+    TreeSnapshot { nodes: serde_json::Value },
+    /// DevTools -> App: Select a widget node by raw FFI `NodeId`.
+    SelectNode { node_id: u64 },
+    /// DevTools -> App: Highlight bounds overlay for a node (or clear when `None`).
+    HighlightBounds {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        node_id: Option<u64>,
+    },
+    /// App -> DevTools: Frame timing and dirty-node telemetry sample.
+    FrameMetrics {
+        frame_ms: f32,
+        layout_ms: f32,
+        paint_ms: f32,
+        node_count: usize,
+        dirty_count: usize,
+    },
 }
 
 impl RemotePreviewMessage {

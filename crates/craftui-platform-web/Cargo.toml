@@ -64,6 +64,12 @@ web-sys = { workspace = true, features = [
     "DataTransfer",
     "CanvasRenderingContext2d",
     "ImageData",
+    "Blob",
+    "File",
+    "FileList",
+    "HtmlAnchorElement",
+    "Url",
+    "Response",
 ] }
 
 [dev-dependencies]

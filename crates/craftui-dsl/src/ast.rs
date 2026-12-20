@@ -82,11 +82,22 @@ pub struct StructDecl {
     pub span: Span,
 }
 
+/// Variant inside a `.cui` `enum`, supporting both unit variants and tagged-union payloads (`GAP-DSL-02`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct EnumVariant {
+    pub name: String,
+    #[serde(default)]
+    pub fields: Vec<TypeExpr>,
+    pub span: Span,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct EnumDecl {
     pub exported: bool,
     pub name: String,
     pub variants: Vec<String>,
+    #[serde(default)]
+    pub tagged_variants: Vec<EnumVariant>,
     pub span: Span,
 }
 

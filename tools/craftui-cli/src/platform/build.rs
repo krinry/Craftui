@@ -2,8 +2,8 @@ use crate::doctor::find_in_path;
 use crate::manifest::{AppManifest, default_usage_description};
 use crate::permissions::load_active_manifest;
 use crate::platform::android::{
-    configure_android_ndk_env, discover_adb, discover_android_ndk,
-    emit_android_template_with_manifest,
+    android_abi_to_rust_target, configure_android_ndk_env_for_target, discover_adb,
+    discover_android_ndk, emit_android_template_with_manifest_and_abis,
 };
 use crate::platform::ios::emit_ios_template_with_manifest;
 use crate::platform::web::{emit_web_bundle, serve_web_directory};
@@ -47,6 +47,8 @@ pub fn run_app_target(
                 package,
                 Some(&out_dir),
                 skip_cargo,
+                &[],
+                false,
             )?;
             serve_web_directory(&out_dir, port)
         }
@@ -58,6 +60,8 @@ pub fn run_app_target(
                 package,
                 Some(&out_dir),
                 skip_cargo,
+                &[],
+                false,
             )?;
             let abs_out_dir = std::fs::canonicalize(&out_dir).unwrap_or_else(|_| out_dir.clone());
             let gradlew = abs_out_dir.join(if cfg!(windows) {
@@ -265,6 +269,8 @@ pub fn run_build(
     package: Option<&str>,
     out_override: Option<&Path>,
     skip_cargo: bool,
+    android_abis: &[String],
+    ios_simulator: bool,
 ) -> Result<()> {
     let profile_dir = |default_sub: &str| {
         out_override
@@ -352,41 +358,59 @@ pub fn run_build(
             let pkg = package
                 .or(app_package.as_deref())
                 .unwrap_or("craftui-platform-android");
-            if !skip_cargo {
-                let mut cmd = Command::new("cargo");
-                cmd.args(["build", "--target", "aarch64-linux-android", "-p", pkg]);
-                if release {
-                    cmd.arg("--release");
+            let effective_abis: Vec<String> = if android_abis.is_empty() {
+                vec!["arm64-v8a".to_string()]
+            } else {
+                android_abis
+                    .iter()
+                    .map(|s| s.trim().to_string())
+                    .filter(|s| !s.is_empty())
+                    .collect()
+            };
+            let ndk_opt = discover_android_ndk();
+            let mut abi_sos = Vec::new();
+            for abi in &effective_abis {
+                let target_triple = android_abi_to_rust_target(abi)?;
+                if !skip_cargo {
+                    let mut cmd = Command::new("cargo");
+                    cmd.args(["build", "--target", target_triple, "-p", pkg]);
+                    if release {
+                        cmd.arg("--release");
+                    }
+                    if pkg != "craftui-platform-android" {
+                        cmd.arg("--no-default-features");
+                    } else {
+                        cmd.args(["--features", "builtin-main"]);
+                    }
+                    if let Some(ref ndk) = ndk_opt {
+                        let _ = configure_android_ndk_env_for_target(&mut cmd, ndk, target_triple);
+                    }
+                    let status = cmd
+                        .status()
+                        .map_err(|e| CraftError::Platform(format!("failed spawning cargo: {e}")))?;
+                    if !status.success() {
+                        return Err(CraftError::Platform(format!(
+                            "cargo android build ({abi} / {target_triple}) exited with status {status}"
+                        )));
+                    }
                 }
-                if pkg != "craftui-platform-android" {
-                    cmd.arg("--no-default-features");
-                } else {
-                    cmd.args(["--features", "builtin-main"]);
-                }
-                if let Some(ndk) = discover_android_ndk() {
-                    let _ = configure_android_ndk_env(&mut cmd, &ndk);
-                }
-                let status = cmd
-                    .status()
-                    .map_err(|e| CraftError::Platform(format!("failed spawning cargo: {e}")))?;
-                if !status.success() {
-                    return Err(CraftError::Platform(format!(
-                        "cargo android build exited with status {status}"
-                    )));
+                if let Some(so) = find_built_artifact(target_triple, release, pkg, "so") {
+                    abi_sos.push((abi.clone(), so));
                 }
             }
             let out_dir = profile_dir("android");
             let lib_name = pkg.replace('-', "_");
-            let so = find_built_artifact("aarch64-linux-android", release, pkg, "so");
-            emit_android_template_with_manifest(
+            emit_android_template_with_manifest_and_abis(
                 &out_dir,
                 &app_display,
                 &lib_name,
-                so.as_deref(),
+                &effective_abis,
+                &abi_sos,
                 manifest_opt.as_ref(),
             )?;
             println!(
-                "Packaged CraftUI Android Gradle project at {}",
+                "Packaged CraftUI Android Gradle project ({}) at {}",
+                effective_abis.join(", "),
                 out_dir.display()
             );
         }
@@ -394,14 +418,19 @@ pub fn run_build(
             let pkg = package
                 .or(app_package.as_deref())
                 .unwrap_or("craftui-platform-ios");
+            let ios_target = if ios_simulator {
+                "aarch64-apple-ios-sim"
+            } else {
+                "aarch64-apple-ios"
+            };
             if !skip_cargo {
                 if !cfg!(target_os = "macos") {
-                    return Err(CraftError::Platform(
-                        "iOS native compilation (`aarch64-apple-ios`) requires macOS + Xcode; pass `--skip-cargo` to emit the Swift/UIKit/Metal template bundle on Linux/Windows".to_string(),
-                    ));
+                    return Err(CraftError::Platform(format!(
+                        "iOS native compilation (`{ios_target}`) requires macOS + Xcode; pass `--skip-cargo` to emit the Swift/UIKit/Metal template bundle on Linux/Windows"
+                    )));
                 }
                 let mut cmd = Command::new("cargo");
-                cmd.args(["build", "--target", "aarch64-apple-ios", "-p", pkg]);
+                cmd.args(["build", "--target", ios_target, "-p", pkg]);
                 if release {
                     cmd.arg("--release");
                 }

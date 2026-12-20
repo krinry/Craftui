@@ -1,5 +1,6 @@
 use crate::Point;
 use serde::{Deserialize, Serialize};
+use std::path::PathBuf;
 
 /// Unique pointer/finger identifier across multi-touch events.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
@@ -410,6 +411,22 @@ pub struct ScrollDelta {
     pub position: Point,
 }
 
+/// OS file drag-and-drop lifecycle phase.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum FileDropPhase {
+    Hovered,
+    Dropped,
+    Cancelled,
+}
+
+/// OS file drag-and-drop event delivered from desktop (`winit`) or web DOM (`dragover`/`drop`).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct FileDropEvent {
+    pub phase: FileDropPhase,
+    pub paths: Vec<PathBuf>,
+    pub position: Point,
+}
+
 /// Top-level UI event routed into the widget tree & gesture arena.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub enum UiEvent {
@@ -427,4 +444,5 @@ pub enum UiEvent {
         scale_factor: f32,
     },
     FocusChanged(bool),
+    FileDrop(FileDropEvent),
 }

@@ -42,6 +42,7 @@ impl IosAppHost {
                 .with_share(IosShareBackend::new(bridge.clone()))
                 .with_secure_storage(IosSecureStorage::new(bridge.clone()))
                 .with_device_capabilities(IosDeviceCapabilities::new(bridge.clone()))
+                .with_file_dialog(IosFileDialogBridge::new(bridge.clone()))
                 .with_media_playback(IosAvPlayerBackend::with_bridge(bridge.clone())),
         );
         tree.metrics = WindowMetrics {
@@ -102,6 +103,17 @@ impl IosAppHost {
         self.bridge
             .deliver_method_channel_result(request_id, ok, payload_json);
         self.needs_redraw = true;
+    }
+
+    /// Deliver `UIDocumentPickerViewController` selected paths for `request_id`.
+    pub fn deliver_file_dialog_result(&mut self, request_id: u64, paths: Vec<std::path::PathBuf>) {
+        self.bridge.deliver_file_dialog_result(request_id, paths);
+        self.needs_redraw = true;
+    }
+
+    /// Hydrate a persisted Keychain secret into the in-memory cache on app startup.
+    pub fn hydrate_secret(&mut self, key: &str, value: &str) {
+        self.bridge.hydrate_secret(key, value);
     }
 
     pub fn set_permission_wait_timeout(&self, timeout: Duration) {

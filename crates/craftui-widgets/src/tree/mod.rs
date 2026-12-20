@@ -42,6 +42,7 @@ pub struct WidgetNode {
     pub on_long_press: Option<TapHandler>,
     pub on_hover: Option<HoverCallback>,
     pub on_pinch_rotate: Option<PinchRotateCallback>,
+    pub on_file_drop: Option<Rc<RefCell<Box<dyn FnMut(craftui_core::FileDropEvent)>>>>,
     /// Optional reactive visibility predicate evaluated during layout.
     pub visible_when: Option<ReactiveValue<bool>>,
     /// Optional reactive disabled predicate evaluated across interactive widgets.
@@ -76,6 +77,7 @@ impl WidgetNode {
             on_long_press: None,
             on_hover: None,
             on_pinch_rotate: None,
+            on_file_drop: None,
             visible_when: None,
             disabled: None,
             cached_text: String::new(),
@@ -334,6 +336,7 @@ pub struct WidgetTree {
     caret_visible: bool,
     caret_next_toggle_ms: Option<u64>,
     last_caret_focused: Option<NodeId>,
+    platform_view_placements: Vec<craftui_core::PlatformViewPlacement>,
 }
 
 impl WidgetTree {
@@ -389,6 +392,23 @@ impl WidgetTree {
             caret_visible: true,
             caret_next_toggle_ms: None,
             last_caret_focused: None,
+            platform_view_placements: Vec::new(),
+        }
+    }
+
+    /// Take the native overlay (`PlatformView` / `HtmlView`) placements collected during the last [`Self::paint`].
+    pub fn take_platform_view_placements(&mut self) -> Vec<craftui_core::PlatformViewPlacement> {
+        std::mem::take(&mut self.platform_view_placements)
+    }
+
+    /// Attach an OS file drag-and-drop handler to `node`.
+    pub fn on_file_drop(
+        &mut self,
+        node: NodeId,
+        cb: impl FnMut(craftui_core::FileDropEvent) + 'static,
+    ) {
+        if let Some(n) = self.nodes.get_mut(node) {
+            n.on_file_drop = Some(Rc::new(RefCell::new(Box::new(cb))));
         }
     }
 

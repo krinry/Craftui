@@ -4,6 +4,7 @@
 //! `window.location.hash` router sync + RAII listener lifecycle + monotonic timers).
 
 pub mod dom;
+pub mod fonts;
 pub mod host;
 pub mod route;
 #[cfg(target_arch = "wasm32")]
@@ -18,11 +19,13 @@ pub use dom::{
     dom_composition_to_ime, dom_input_to_events, dom_key_to_craft, dom_keyboard_event_to_craft,
     dom_pointer_event, dom_wheel_event,
 };
+pub use fonts::WebFontLoader;
 pub use host::WebAppHost;
 pub use route::{BrowserRouteSync, HiddenImeInputState, RouteBridge, WebBridgeConfig};
 #[cfg(target_arch = "wasm32")]
 pub use runner::wasm_runner::{WebRunnerHandle, mount_web_app, start_web_app};
 pub use services::{
-    WebBridgeState, WebDeviceCapabilities, WebHapticsBackend, WebPermissionBackend,
-    WebSecureStorage, WebShareBackend, parse_web_permission_state, web_permission_descriptor,
+    WebBridgeState, WebDeviceCapabilities, WebFileDialog, WebHapticsBackend, WebPermissionBackend,
+    WebSecureStorage, WebShareBackend, WebVirtualFiles, file_filters_to_accept_attr,
+    parse_web_permission_state, web_permission_descriptor,
 };

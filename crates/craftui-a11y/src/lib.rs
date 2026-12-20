@@ -9,4 +9,7 @@ pub mod types;
 mod tests;
 
 pub use bridge::A11yBridge;
-pub use types::{A11yAction, A11yMetadata, A11yRole, A11ySnapshotNode};
+pub use types::{
+    A11yAction, A11yFlags, A11yFlatNode, A11yMetadata, A11yRole, A11ySnapshotNode,
+    flatten_a11y_snapshot,
+};

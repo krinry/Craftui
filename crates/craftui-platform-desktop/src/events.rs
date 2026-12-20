@@ -14,6 +14,8 @@ pub enum DesktopUserEvent {
     CloseWindow(WindowId),
     SetWindowTitle(WindowId, String),
     SetWindowVisible(WindowId, bool),
+    TrayMenuClicked(String),
+    GlobalHotkeyFired(u32),
 }
 
 impl From<accesskit_winit::Event> for DesktopUserEvent {

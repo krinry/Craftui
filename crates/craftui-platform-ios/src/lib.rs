@@ -14,9 +14,10 @@ pub use ffi::*;
 pub use host::ios_metal;
 pub use host::{IosAppHost, IosMetalLayerDescriptor};
 pub use services::{
-    IosBridgeState, IosDeviceCapabilities, IosHapticsBackend, IosPermissionBackend,
-    IosPlatformCommand, IosSecureStorage, IosShareBackend, lifecycle_event_from_code,
-    network_status_from_code, permission_status_from_code, permission_status_to_code,
+    IosBridgeState, IosDeviceCapabilities, IosFileDialogBridge, IosHapticsBackend,
+    IosPermissionBackend, IosPlatformCommand, IosSecureStorage, IosShareBackend,
+    lifecycle_event_from_code, network_status_from_code, permission_status_from_code,
+    permission_status_to_code,
 };
 pub use types::{
     CvPixelBufferBridge, CvPixelBufferFormat, CvPixelBufferFrame, IosAvPlayerBackend,

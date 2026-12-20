@@ -311,3 +311,37 @@ fn dom_keyboard_event_preserves_physical_scancodes_and_modifiers() {
     assert_eq!(sym.code, KeyCode::BracketLeft);
     assert_eq!(sym.code.dom_code(), Some("BracketLeft"));
 }
+
+#[test]
+fn web_file_dialog_and_accept_attr() {
+    use craftui_core::{FileDialogRequest, FileFilter};
+    let accept = file_filters_to_accept_attr(&[FileFilter::new("Docs", ["pdf", ".TXT", "md"])]);
+    assert_eq!(accept, ".pdf,.txt,.md");
+    assert_eq!(
+        file_filters_to_accept_attr(&[FileFilter::new("All", ["*"])]),
+        ""
+    );
+
+    let host = WebAppHost::new(UiDispatcher::new(), 800.0, 600.0, 1.0);
+    let vp = host
+        .virtual_files
+        .insert("/uploads/hello.txt", b"hi craftui".to_vec());
+    host.virtual_files.set_last_picked(vec![vp.clone()]);
+    let picked = host
+        .tree
+        .services
+        .pick_open_files(&FileDialogRequest::open("Pick"));
+    assert_eq!(picked, vec![vp.clone()]);
+    assert_eq!(
+        host.virtual_files.read(&vp).as_deref(),
+        Some(b"hi craftui".as_slice())
+    );
+    let saved = host
+        .tree
+        .services
+        .pick_save_file(&FileDialogRequest::save("Save", "export.json"));
+    assert_eq!(
+        saved,
+        Some(std::path::PathBuf::from("/downloads/export.json"))
+    );
+}

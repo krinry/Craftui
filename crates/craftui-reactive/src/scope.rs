@@ -370,6 +370,38 @@ impl Scope {
         ARENA.with(|a| a.borrow().scopes.get(self.key).is_some_and(|s| !s.disposed))
     }
 
+    /// Run a background operation returning `Result<T, String>`, automatically cancelling delivery
+    /// if this [`Scope`] is disposed before completion and updating a [`crate::ResourceState<T>`]
+    /// signal on the UI thread via [`ui_dispatcher`].
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn spawn_resource<T, F>(
+        self,
+        work: F,
+    ) -> (crate::ReadSignal<crate::ResourceState<T>>, TaskHandle)
+    where
+        T: Send + 'static,
+        F: FnOnce(Arc<AtomicBool>) -> Result<T, String> + Send + 'static,
+    {
+        let sig = self.signal(crate::ResourceState::Loading);
+        let cancelled = Arc::new(AtomicBool::new(false));
+        let cancel_cleanup = cancelled.clone();
+        self.on_cleanup(move || cancel_cleanup.store(true, Ordering::SeqCst));
+        let cancel_worker = cancelled.clone();
+        let tx = sig.sender();
+        std::thread::spawn(move || {
+            let res = work(cancel_worker.clone());
+            if cancel_worker.load(Ordering::SeqCst) {
+                return;
+            }
+            let next_state = match res {
+                Ok(v) => crate::ResourceState::Ready(v),
+                Err(e) => crate::ResourceState::Error(e),
+            };
+            tx.send(next_state);
+        });
+        (sig.read_only(), TaskHandle { cancelled })
+    }
+
     /// Dispose this scope and recursively free all child scopes, signals, computeds, and effects.
     pub fn dispose(self) {
         dispose_scope_recursive(self.key);

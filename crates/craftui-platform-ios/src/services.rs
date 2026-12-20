@@ -1,9 +1,10 @@
 use craftui_core::{
-    AppLifecycleEvent, BatteryState, DeviceCapabilitiesBackend, DeviceInfo, HapticStyle,
-    HapticsBackend, NetworkStatus, Permission, PermissionBackend, PermissionOutcome,
-    PermissionStatus, SecureStorageBackend, ShareBackend, SharePayload,
+    AppLifecycleEvent, BatteryState, DeviceCapabilitiesBackend, DeviceInfo, FileDialogBackend,
+    FileDialogRequest, HapticStyle, HapticsBackend, NetworkStatus, Permission, PermissionBackend,
+    PermissionOutcome, PermissionStatus, SecureStorageBackend, ShareBackend, SharePayload,
 };
 use std::collections::{HashMap, VecDeque};
+use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
@@ -93,6 +94,14 @@ pub enum IosPlatformCommand {
     DeleteSecureKey {
         key: String,
     },
+    OpenFileDialog {
+        request_id: u64,
+        request: FileDialogRequest,
+    },
+    SaveFileDialog {
+        request_id: u64,
+        request: FileDialogRequest,
+    },
     InvokeMethodChannel {
         request_id: u64,
         channel: String,
@@ -158,6 +167,38 @@ impl IosPlatformCommand {
                     json_escape(key)
                 )
             }
+            Self::OpenFileDialog {
+                request_id,
+                request,
+            } => {
+                let exts: Vec<String> = request
+                    .filters
+                    .iter()
+                    .flat_map(|f| f.extensions.iter())
+                    .map(|e| json_escape(e))
+                    .collect();
+                format!(
+                    "{{\"type\":\"open_file_dialog\",\"request_id\":{request_id},\"title\":{},\"multiple\":{},\"directory\":{},\"extensions\":[{}]}}",
+                    json_escape(&request.title),
+                    request.multiple,
+                    request.directory,
+                    exts.join(",")
+                )
+            }
+            Self::SaveFileDialog {
+                request_id,
+                request,
+            } => {
+                let default_name = request
+                    .default_name
+                    .as_deref()
+                    .map(json_escape)
+                    .unwrap_or_else(|| "null".to_string());
+                format!(
+                    "{{\"type\":\"save_file_dialog\",\"request_id\":{request_id},\"title\":{},\"default_name\":{default_name}}}",
+                    json_escape(&request.title)
+                )
+            }
             Self::InvokeMethodChannel {
                 request_id,
                 channel,
@@ -181,6 +222,8 @@ pub struct IosBridgeState {
     pub(crate) commands: Mutex<VecDeque<IosPlatformCommand>>,
     pending_perms: Mutex<HashMap<u64, Option<PermissionOutcome>>>,
     perm_cv: Condvar,
+    pending_files: Mutex<HashMap<u64, Option<Vec<PathBuf>>>>,
+    file_cv: Condvar,
     pending_plugins: Mutex<HashMap<u64, Option<std::result::Result<serde_json::Value, String>>>>,
     plugin_cv: Condvar,
     request_timeout: Mutex<Duration>,
@@ -206,6 +249,8 @@ impl IosBridgeState {
             commands: Mutex::new(VecDeque::new()),
             pending_perms: Mutex::new(HashMap::new()),
             perm_cv: Condvar::new(),
+            pending_files: Mutex::new(HashMap::new()),
+            file_cv: Condvar::new(),
             pending_plugins: Mutex::new(HashMap::new()),
             plugin_cv: Condvar::new(),
             request_timeout: Mutex::new(Duration::from_millis(if cfg!(target_os = "ios") {
@@ -370,11 +415,95 @@ impl IosBridgeState {
         self.perm_cv.notify_all();
     }
 
+    pub fn deliver_file_dialog_result(&self, request_id: u64, paths: Vec<PathBuf>) {
+        if let Ok(mut pending) = self.pending_files.lock()
+            && let Some(slot) = pending.get_mut(&request_id)
+        {
+            *slot = Some(paths);
+        }
+        self.file_cv.notify_all();
+    }
+
+    /// Populate the in-memory secret cache at startup from iOS Keychain without re-emitting
+    /// `SyncSecureKey` commands back to Swift.
+    pub fn hydrate_secret(&self, key: &str, value: &str) {
+        if let Ok(mut guard) = self.secure_entries.lock() {
+            guard.insert(key.to_string(), value.to_string());
+        }
+    }
+
     pub fn lifecycle_history(&self) -> Vec<AppLifecycleEvent> {
         self.lifecycle_history
             .lock()
             .map(|g| g.clone())
             .unwrap_or_default()
+    }
+}
+
+/// iOS `UIDocumentPickerViewController` bridge implementing [`FileDialogBackend`].
+#[derive(Clone)]
+pub struct IosFileDialogBridge {
+    state: Arc<IosBridgeState>,
+}
+
+impl IosFileDialogBridge {
+    pub fn new(state: Arc<IosBridgeState>) -> Self {
+        Self { state }
+    }
+
+    fn wait_result(&self, request_id: u64) -> Vec<PathBuf> {
+        let timeout = self.state.timeout();
+        if let Ok(mut pending) = self.state.pending_files.lock() {
+            let deadline = Instant::now() + timeout;
+            while pending.get(&request_id).is_some_and(Option::is_none) {
+                let remaining = deadline.saturating_duration_since(Instant::now());
+                if remaining.is_zero() {
+                    break;
+                }
+                let Ok((next_guard, wait_res)) =
+                    self.state.file_cv.wait_timeout(pending, remaining)
+                else {
+                    return Vec::new();
+                };
+                pending = next_guard;
+                if wait_res.timed_out() {
+                    break;
+                }
+            }
+            if let Some(Some(paths)) = pending.remove(&request_id) {
+                return paths;
+            }
+        }
+        if let Ok(mut pending) = self.state.pending_files.lock() {
+            pending.remove(&request_id);
+        }
+        Vec::new()
+    }
+}
+
+impl FileDialogBackend for IosFileDialogBridge {
+    fn open_files(&self, request: &FileDialogRequest) -> Vec<PathBuf> {
+        let request_id = self.state.next_request_id.fetch_add(1, Ordering::SeqCst);
+        if let Ok(mut pending) = self.state.pending_files.lock() {
+            pending.insert(request_id, None);
+        }
+        self.state.push_command(IosPlatformCommand::OpenFileDialog {
+            request_id,
+            request: request.clone(),
+        });
+        self.wait_result(request_id)
+    }
+
+    fn save_file(&self, request: &FileDialogRequest) -> Option<PathBuf> {
+        let request_id = self.state.next_request_id.fetch_add(1, Ordering::SeqCst);
+        if let Ok(mut pending) = self.state.pending_files.lock() {
+            pending.insert(request_id, None);
+        }
+        self.state.push_command(IosPlatformCommand::SaveFileDialog {
+            request_id,
+            request: request.clone(),
+        });
+        self.wait_result(request_id).into_iter().next()
     }
 }
 

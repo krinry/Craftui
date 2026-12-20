@@ -366,36 +366,56 @@ where
         let dt = (now - last_tick).as_secs_f32().clamp(0.001, 0.05);
         last_tick = now;
 
+        if let Some((top, right, bottom, left, ime_bottom)) = host.bridge.take_pending_insets() {
+            host.set_explicit_insets(top, right, bottom, left, ime_bottom);
+        }
+
         #[cfg_attr(
             not(any(feature = "gpu-sdf", feature = "gpu-vello")),
             allow(unused_variables)
         )]
         let (still_anim, did_paint, cmds) = host.step_frame_with_redraw(dt);
         animating = still_anim;
-        let platform_cmds = host.bridge.drain_commands();
-        for pcmd in platform_cmds {
-            match pcmd {
-                AndroidPlatformCommand::RequestPermissions { request_id, .. } => {
-                    tracing::debug!("Android platform command: RequestPermissions {request_id}");
+        if did_paint {
+            host.bridge
+                .set_a11y_snapshot_json(host.tree.build_a11y_snapshot_json());
+        }
+        for (nid_raw, action, text) in host.bridge.drain_a11y_actions() {
+            let nid = NodeId::from(slotmap::KeyData::from_ffi(nid_raw));
+            match action {
+                16 => {
+                    // ACTION_CLICK
+                    if host.tree.activate_node_tap(nid) {
+                        host.request_redraw();
+                    }
                 }
-                AndroidPlatformCommand::OpenFileDialog { request_id, .. } => {
-                    tracing::debug!("Android platform command: OpenFileDialog {request_id}");
+                64 => {
+                    // ACTION_ACCESSIBILITY_FOCUS
+                    if host.tree.nodes.contains_key(nid) {
+                        host.tree.set_focus(Some(nid), true);
+                        host.request_redraw();
+                    }
                 }
-                AndroidPlatformCommand::SaveFileDialog { request_id, .. } => {
-                    tracing::debug!("Android platform command: SaveFileDialog {request_id}");
-                }
-                AndroidPlatformCommand::InvokeMethodChannel {
-                    request_id,
-                    channel,
-                    method,
-                    args_json,
-                } if host.bridge.is_method_channel_pending(request_id) => {
-                    forward_method_channel_to_kotlin(
-                        &app, request_id, &channel, &method, &args_json,
-                    );
+                2097152 => {
+                    // ACTION_SET_TEXT
+                    if let Some(val) = text {
+                        let req = craftui_a11y::accesskit::ActionRequest {
+                            action: craftui_a11y::accesskit::Action::SetValue,
+                            target_tree: craftui_a11y::accesskit::TreeId::ROOT,
+                            target_node: craftui_a11y::accesskit::NodeId(nid_raw),
+                            data: Some(craftui_a11y::accesskit::ActionData::Value(val.into())),
+                        };
+                        if host.tree.handle_a11y_action(&req) {
+                            host.request_redraw();
+                        }
+                    }
                 }
                 _ => {}
             }
+        }
+        let platform_cmds = host.bridge.drain_commands();
+        for pcmd in platform_cmds {
+            dispatch_platform_command(&app, &host.bridge, pcmd);
         }
         for cmd in cmds {
             match cmd {
@@ -447,6 +467,258 @@ where
 }
 
 #[cfg(target_os = "android")]
+fn with_android_activity(
+    app: &AndroidApp,
+    f: impl FnOnce(&mut jni::Env<'_>, &jni::objects::JObject<'_>) -> jni::errors::Result<()>,
+) -> jni::errors::Result<()> {
+    let vm_ptr = app.vm_as_ptr().cast::<jni::sys::JavaVM>();
+    let activity_ptr = app.activity_as_ptr().cast::<jni::sys::_jobject>();
+    if vm_ptr.is_null() || activity_ptr.is_null() {
+        return Err(jni::errors::Error::NullPtr(
+            "android activity/vm pointer is null",
+        ));
+    }
+    let vm = unsafe { jni::JavaVM::from_raw(vm_ptr) };
+    vm.attach_current_thread(|env| {
+        // Borrow the activity global ref without transferring ownership across threads.
+        let activity = std::mem::ManuallyDrop::new(unsafe {
+            jni::objects::JObject::from_raw(env, activity_ptr)
+        });
+        f(env, &activity)
+    })
+}
+
+#[cfg(target_os = "android")]
+fn new_jstring_array<'local>(
+    env: &mut jni::Env<'local>,
+    items: &[String],
+) -> jni::errors::Result<jni::objects::JObjectArray<'local, jni::objects::JString<'local>>> {
+    let empty = env.new_string("")?;
+    let arr = env.new_object_array(
+        items.len() as jni::sys::jsize,
+        jni::jni_str!("java/lang/String"),
+        &empty,
+    )?;
+    for (i, item) in items.iter().enumerate() {
+        let s = env.new_string(item)?;
+        arr.set_element(env, i, &s)?;
+    }
+    Ok(arr)
+}
+
+#[cfg(target_os = "android")]
+fn haptic_style_name(style: craftui_core::HapticStyle) -> &'static str {
+    match style {
+        craftui_core::HapticStyle::Light => "light",
+        craftui_core::HapticStyle::Medium => "medium",
+        craftui_core::HapticStyle::Heavy => "heavy",
+        craftui_core::HapticStyle::Selection => "selection",
+        craftui_core::HapticStyle::Success => "success",
+        craftui_core::HapticStyle::Warning => "warning",
+        craftui_core::HapticStyle::Error => "error",
+    }
+}
+
+#[cfg(target_os = "android")]
+fn dispatch_platform_command(
+    app: &AndroidApp,
+    bridge: &AndroidBridgeState,
+    cmd: AndroidPlatformCommand,
+) {
+    match cmd {
+        AndroidPlatformCommand::RequestPermissions {
+            request_id,
+            manifest_permissions,
+            ..
+        } => {
+            if let Err(err) = with_android_activity(app, |env, activity| {
+                let perms = new_jstring_array(env, &manifest_permissions)?;
+                env.call_method(
+                    activity,
+                    jni::jni_str!("requestCraftUiPermissions"),
+                    jni::jni_sig!("(J[Ljava/lang/String;)V"),
+                    &[
+                        jni::objects::JValue::Long(request_id as i64),
+                        jni::objects::JValue::Object(&perms),
+                    ],
+                )?;
+                Ok(())
+            }) {
+                tracing::warn!("failed invoking MainActivity.requestCraftUiPermissions: {err}");
+                bridge.push_permission_results(request_id, &[]);
+            }
+        }
+        AndroidPlatformCommand::OpenAppSettings => {
+            if let Err(err) = with_android_activity(app, |env, activity| {
+                env.call_method(
+                    activity,
+                    jni::jni_str!("openCraftUiAppSettings"),
+                    jni::jni_sig!("()V"),
+                    &[],
+                )?;
+                Ok(())
+            }) {
+                tracing::warn!("failed invoking MainActivity.openCraftUiAppSettings: {err}");
+            }
+        }
+        AndroidPlatformCommand::TriggerHaptic(style) => {
+            let name = haptic_style_name(style);
+            if let Err(err) = with_android_activity(app, |env, activity| {
+                let j_style = env.new_string(name)?;
+                env.call_method(
+                    activity,
+                    jni::jni_str!("triggerCraftUiHaptic"),
+                    jni::jni_sig!("(Ljava/lang/String;)V"),
+                    &[jni::objects::JValue::Object(&j_style)],
+                )?;
+                Ok(())
+            }) {
+                tracing::warn!("failed invoking MainActivity.triggerCraftUiHaptic: {err}");
+            }
+        }
+        AndroidPlatformCommand::Share(payload) => {
+            let file_strs: Vec<String> = payload
+                .files
+                .iter()
+                .map(|p| p.to_string_lossy().into_owned())
+                .collect();
+            let combined_text = match (payload.text.as_deref(), payload.url.as_deref()) {
+                (Some(t), Some(u)) if !t.is_empty() && !u.is_empty() => Some(format!("{t}\n{u}")),
+                (Some(t), _) if !t.is_empty() => Some(t.to_string()),
+                (_, Some(u)) if !u.is_empty() => Some(u.to_string()),
+                _ => None,
+            };
+            if let Err(err) = with_android_activity(app, |env, activity| {
+                let j_title = match payload.title.as_deref() {
+                    Some(t) => jni::objects::JObject::from(env.new_string(t)?),
+                    None => jni::objects::JObject::null(),
+                };
+                let j_text = match combined_text.as_deref() {
+                    Some(t) => jni::objects::JObject::from(env.new_string(t)?),
+                    None => jni::objects::JObject::null(),
+                };
+                let j_files = new_jstring_array(env, &file_strs)?;
+                env.call_method(
+                    activity,
+                    jni::jni_str!("shareCraftUiContent"),
+                    jni::jni_sig!("(Ljava/lang/String;Ljava/lang/String;[Ljava/lang/String;)V"),
+                    &[
+                        jni::objects::JValue::Object(&j_title),
+                        jni::objects::JValue::Object(&j_text),
+                        jni::objects::JValue::Object(&j_files),
+                    ],
+                )?;
+                Ok(())
+            }) {
+                tracing::warn!("failed invoking MainActivity.shareCraftUiContent: {err}");
+            }
+        }
+        AndroidPlatformCommand::OpenFileDialog {
+            request_id,
+            request,
+        } => {
+            let res = if request.directory {
+                with_android_activity(app, |env, activity| {
+                    env.call_method(
+                        activity,
+                        jni::jni_str!("openCraftUiDirectory"),
+                        jni::jni_sig!("(J)V"),
+                        &[jni::objects::JValue::Long(request_id as i64)],
+                    )?;
+                    Ok(())
+                })
+            } else {
+                let mime_types = file_filters_to_mime_types(&request.filters);
+                with_android_activity(app, |env, activity| {
+                    let j_mimes = new_jstring_array(env, &mime_types)?;
+                    env.call_method(
+                        activity,
+                        jni::jni_str!("openCraftUiDocuments"),
+                        jni::jni_sig!("(J[Ljava/lang/String;)V"),
+                        &[
+                            jni::objects::JValue::Long(request_id as i64),
+                            jni::objects::JValue::Object(&j_mimes),
+                        ],
+                    )?;
+                    Ok(())
+                })
+            };
+            if let Err(err) = res {
+                tracing::warn!("failed invoking Android OpenFileDialog: {err}");
+                bridge.push_file_dialog_result(request_id, Vec::new());
+            }
+        }
+        AndroidPlatformCommand::SaveFileDialog {
+            request_id,
+            request,
+        } => {
+            let suggested = request
+                .default_name
+                .as_deref()
+                .unwrap_or("document")
+                .to_string();
+            if let Err(err) = with_android_activity(app, |env, activity| {
+                let j_name = env.new_string(&suggested)?;
+                env.call_method(
+                    activity,
+                    jni::jni_str!("saveCraftUiDocument"),
+                    jni::jni_sig!("(JLjava/lang/String;)V"),
+                    &[
+                        jni::objects::JValue::Long(request_id as i64),
+                        jni::objects::JValue::Object(&j_name),
+                    ],
+                )?;
+                Ok(())
+            }) {
+                tracing::warn!("failed invoking MainActivity.saveCraftUiDocument: {err}");
+                bridge.push_file_dialog_result(request_id, Vec::new());
+            }
+        }
+        AndroidPlatformCommand::SyncSecureKey { key, value } => {
+            if let Err(err) = with_android_activity(app, |env, activity| {
+                let j_key = env.new_string(&key)?;
+                let j_val = env.new_string(&value)?;
+                env.call_method(
+                    activity,
+                    jni::jni_str!("writeAppSecret"),
+                    jni::jni_sig!("(Ljava/lang/String;Ljava/lang/String;)V"),
+                    &[
+                        jni::objects::JValue::Object(&j_key),
+                        jni::objects::JValue::Object(&j_val),
+                    ],
+                )?;
+                Ok(())
+            }) {
+                tracing::warn!("failed invoking MainActivity.writeAppSecret: {err}");
+            }
+        }
+        AndroidPlatformCommand::DeleteSecureKey { key } => {
+            if let Err(err) = with_android_activity(app, |env, activity| {
+                let j_key = env.new_string(&key)?;
+                env.call_method(
+                    activity,
+                    jni::jni_str!("deleteAppSecret"),
+                    jni::jni_sig!("(Ljava/lang/String;)V"),
+                    &[jni::objects::JValue::Object(&j_key)],
+                )?;
+                Ok(())
+            }) {
+                tracing::warn!("failed invoking MainActivity.deleteAppSecret: {err}");
+            }
+        }
+        AndroidPlatformCommand::InvokeMethodChannel {
+            request_id,
+            channel,
+            method,
+            args_json,
+        } if bridge.is_method_channel_pending(request_id) => {
+            forward_method_channel_to_kotlin(app, request_id, &channel, &method, &args_json);
+        }
+        AndroidPlatformCommand::InvokeMethodChannel { .. } => {}
+    }
+}
+
+#[cfg(target_os = "android")]
 fn forward_method_channel_to_kotlin(
     app: &AndroidApp,
     request_id: u64,
@@ -454,22 +726,12 @@ fn forward_method_channel_to_kotlin(
     method: &str,
     args_json: &str,
 ) {
-    let vm_ptr = app.vm_as_ptr().cast::<jni::sys::JavaVM>();
-    let activity_ptr = app.activity_as_ptr().cast::<jni::sys::_jobject>();
-    if vm_ptr.is_null() || activity_ptr.is_null() {
-        return;
-    }
-    let vm = unsafe { jni::JavaVM::from_raw(vm_ptr) };
-    let res = vm.attach_current_thread(|env| {
-        // Borrow the activity global ref without transferring ownership across threads.
-        let activity = std::mem::ManuallyDrop::new(unsafe {
-            jni::objects::JObject::from_raw(env, activity_ptr)
-        });
+    let res = with_android_activity(app, |env, activity| {
         let j_channel = env.new_string(channel)?;
         let j_method = env.new_string(method)?;
         let j_args = env.new_string(args_json)?;
         env.call_method(
-            &*activity,
+            activity,
             jni::jni_str!("dispatchCraftUiMethodChannel"),
             jni::jni_sig!("(JLjava/lang/String;Ljava/lang/String;Ljava/lang/String;)V"),
             &[
@@ -479,7 +741,7 @@ fn forward_method_channel_to_kotlin(
                 jni::objects::JValue::Object(&j_args),
             ],
         )?;
-        Ok::<(), jni::errors::Error>(())
+        Ok(())
     });
     if let Err(err) = res {
         tracing::warn!("failed invoking MainActivity.dispatchCraftUiMethodChannel: {err}");

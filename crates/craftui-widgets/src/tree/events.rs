@@ -236,7 +236,38 @@ impl WidgetTree {
                 true
             }
             UiEvent::FocusChanged(_) => false,
+            UiEvent::FileDrop(fd) => self.dispatch_file_drop(fd),
         }
+    }
+
+    pub(crate) fn dispatch_file_drop(&mut self, event: &craftui_core::FileDropEvent) -> bool {
+        let mut cursor = self.hit_test(event.position).or(self.hovered).or(self.root);
+        let mut handled = false;
+        while let Some(nid) = cursor {
+            let parent = self.nodes.get(nid).and_then(|n| n.parent);
+            if let Some(cb) = self.nodes.get(nid).and_then(|n| n.on_file_drop.clone()) {
+                if let Ok(mut f) = cb.try_borrow_mut() {
+                    f(event.clone());
+                }
+                handled = true;
+                break;
+            }
+            if event.phase == craftui_core::FileDropPhase::Dropped
+                && let Some(WidgetKind::DropTarget { on_drop, .. }) =
+                    self.nodes.get(nid).map(|n| &n.kind)
+                && let Some(cb) = on_drop.clone()
+            {
+                if let Ok(mut f) = cb.try_borrow_mut() {
+                    for p in &event.paths {
+                        f(p.to_string_lossy().into_owned());
+                    }
+                }
+                handled = true;
+                break;
+            }
+            cursor = parent;
+        }
+        handled
     }
 
     pub(crate) fn dispatch_pinch_rotate(
@@ -1390,6 +1421,7 @@ impl WidgetTree {
                     menus,
                     open_menu,
                     on_select,
+                    ..
                 } => {
                     let parsed = crate::pickers::parse_menubar_specs(&menus.get());
                     let hrs = crate::pickers::menubar_header_rects(rect, &parsed);

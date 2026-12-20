@@ -4,6 +4,8 @@
 pub mod ast;
 pub mod codegen;
 pub mod cst;
+pub mod format;
+pub mod ir;
 pub mod lexer;
 pub mod parser;
 pub mod passes;
@@ -14,12 +16,14 @@ pub mod validator;
 
 pub use ast::{
     AnimateSpec, AssignOp, BinOp, CallbackDecl, ChildItem, ComponentDecl, CuiFile, Diagnostic,
-    ElementNode, EnumDecl, Expr, HandlerBinding, ImportDecl, PropBinding, PropertyDecl,
-    PropertyDir, Severity, Span, StateDecl, Stmt, StructDecl, StructField, TransitionSpec,
-    TypeExpr, Unit,
+    ElementNode, EnumDecl, EnumVariant, Expr, HandlerBinding, ImportDecl, PropBinding,
+    PropertyDecl, PropertyDir, Severity, Span, StateDecl, Stmt, StructDecl, StructField,
+    TransitionSpec, TypeExpr, Unit,
 };
 pub use codegen::{compile_cui_dir, compile_cui_file, generate_rust};
 pub use cst::{CuiLanguage, SyntaxKind, SyntaxNode, SyntaxToken};
+pub use format::{FormatConfig, format_cui_source};
+pub use ir::{IrComponent, IrFile, IrNode, canonical_widget_name, lower_file};
 pub use lexer::{Token, TokenKind, tokenize};
 pub use parser::{ParseResult, parse};
 pub use resolver::{

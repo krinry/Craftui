@@ -299,6 +299,63 @@ fn box_blur_h(src: &[u8], dst: &mut [u8], width: usize, height: usize, r: usize)
     }
 }
 
+/// Text rasterization antialiasing strategy (`GAP-REND-03`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum TextRenderMode {
+    #[default]
+    Grayscale,
+    SubpixelRgb,
+}
+
+/// Premultiplied RGBA8 bitmap decoded from `CBDT`/`CBLC`/`sbix` color emoji glyph tables.
+#[derive(Debug, Clone)]
+pub struct ColorGlyphBitmap {
+    pub width: u32,
+    pub height: u32,
+    pub offset_x: i32,
+    pub offset_y: i32,
+    pub rgba: Vec<u8>,
+}
+
+/// Attempt to decode an embedded PNG color bitmap strike (`CBDT`/`sbix`) for `glyph_id`.
+pub fn rasterize_color_bitmap_glyph(
+    font_data: &[u8],
+    face_index: u32,
+    glyph_id: u32,
+    ppem: f32,
+) -> Option<ColorGlyphBitmap> {
+    let font = FontRef::from_index(font_data, face_index).ok()?;
+    let strikes = font.bitmap_strikes();
+    let gid = GlyphId::new(glyph_id);
+    let glyph = strikes.glyph_for_size(Size::new(ppem.max(1.0)), gid)?;
+    let png_bytes = match glyph.data {
+        skrifa::bitmap::BitmapData::Png(b) => b,
+        _ => return None,
+    };
+    let mut decoder = png::Decoder::new(std::io::Cursor::new(png_bytes));
+    decoder.set_transformations(
+        png::Transformations::normalize_to_color8() | png::Transformations::ALPHA,
+    );
+    let mut reader = decoder.read_info().ok()?;
+    let mut buf = vec![0u8; reader.output_buffer_size()?];
+    let info = reader.next_frame(&mut buf).ok()?;
+    buf.truncate(info.buffer_size());
+    // Convert straight RGBA8 to premultiplied RGBA8 for shader kind == 5 blending.
+    for px in buf.chunks_exact_mut(4) {
+        let a = px[3] as u32;
+        px[0] = ((px[0] as u32 * a + 127) / 255) as u8;
+        px[1] = ((px[1] as u32 * a + 127) / 255) as u8;
+        px[2] = ((px[2] as u32 * a + 127) / 255) as u8;
+    }
+    Some(ColorGlyphBitmap {
+        width: info.width,
+        height: info.height,
+        offset_x: glyph.bearing_x.round() as i32,
+        offset_y: glyph.bearing_y.round() as i32,
+        rgba: buf,
+    })
+}
+
 fn box_blur_v(src: &[u8], dst: &mut [u8], width: usize, height: usize, r: usize) {
     let win = (2 * r + 1) as u32;
     let h_max = (height - 1) as isize;

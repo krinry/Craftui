@@ -13,6 +13,8 @@ pub mod presenter;
 pub mod runner;
 pub mod services;
 pub mod tray;
+#[cfg(feature = "webview")]
+pub mod webview;
 
 #[cfg(test)]
 mod tests;
@@ -35,4 +37,6 @@ pub use services::{
     default_desktop_services,
 };
 pub use tray::{GlobalShortcut, SystemTrayHandle, TrayMenuItem};
+#[cfg(feature = "webview")]
+pub use webview::DesktopWebViewHost;
 pub use winit::window::WindowId;

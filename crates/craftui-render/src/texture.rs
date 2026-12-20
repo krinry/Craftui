@@ -154,11 +154,62 @@ impl TextureRegistry {
         Ok(self.create_from_rgba(info.width, info.height, buf))
     }
 
+    /// Decode PNG, JPEG, WebP, or GIF bytes (when `image-formats` is enabled) or PNG otherwise.
+    pub fn create_from_bytes(&mut self, bytes: &[u8]) -> craftui_core::Result<TextureHandle> {
+        #[cfg(feature = "image-formats")]
+        {
+            let img = image::load_from_memory(bytes).map_err(|e| {
+                craftui_core::CraftError::Render(format!("image decode failed: {e}"))
+            })?;
+            let rgba = img.to_rgba8();
+            let (w, h) = rgba.dimensions();
+            return Ok(self.create_from_rgba(w, h, rgba.into_raw()));
+        }
+        #[cfg(not(feature = "image-formats"))]
+        {
+            self.create_from_png(bytes)
+        }
+    }
+
     pub fn get(&self, id: TextureId) -> Option<&PixelBufferHandle> {
         self.textures.get(id)
     }
 
     pub fn remove(&mut self, id: TextureId) -> Option<PixelBufferHandle> {
         self.textures.remove(id)
+    }
+}
+
+/// Platform-native GPU external texture descriptor for zero-copy camera/video import (`GAP-REND-02`).
+/// Falls back cleanly to [`PixelBufferHandle::replace_rgba`] when HAL interop extensions are unavailable.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ExternalTextureSource {
+    /// Android `AHardwareBuffer*` pointer for `VK_ANDROID_external_memory_android_hardware_buffer`.
+    AndroidHardwareBuffer { ptr: usize, width: u32, height: u32 },
+    /// iOS/macOS `CVMetalTextureRef` pointer backed by `CVMetalTextureCacheCreateTextureFromImage`.
+    IosCvMetalTexture { ptr: usize, width: u32, height: u32 },
+    /// Software/CPU fallback pixel buffer handle.
+    CpuRgbaFallback { width: u32, height: u32 },
+}
+
+/// Handle referencing a registered zero-copy external texture alongside its fallback CPU buffer.
+#[derive(Debug, Clone)]
+pub struct ExternalTextureHandle {
+    pub id: TextureId,
+    pub source: ExternalTextureSource,
+    pub fallback: PixelBufferHandle,
+}
+
+impl ExternalTextureHandle {
+    pub fn new(id: TextureId, source: ExternalTextureSource, fallback: PixelBufferHandle) -> Self {
+        Self {
+            id,
+            source,
+            fallback,
+        }
+    }
+
+    pub fn is_zero_copy(&self) -> bool {
+        !matches!(self.source, ExternalTextureSource::CpuRgbaFallback { .. })
     }
 }

@@ -1325,6 +1325,12 @@ pub struct MediaPlaybackState {
     pub playing: bool,
     pub position_secs: f32,
     pub duration_secs: f32,
+    #[serde(default)]
+    pub duration_known: bool,
+    #[serde(default)]
+    pub buffering: bool,
+    #[serde(default)]
+    pub error: Option<String>,
     pub volume: f32,
     pub muted: bool,
 }
@@ -1398,6 +1404,9 @@ impl MediaPlaybackBackend for MockMediaPlaybackBackend {
                     playing: autoplay,
                     position_secs: 0.0,
                     duration_secs: 120.0,
+                    duration_known: true,
+                    buffering: false,
+                    error: None,
                     volume: 1.0,
                     muted: false,
                 },

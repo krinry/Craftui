@@ -18,6 +18,8 @@ gpu-sdf = ["dep:wgpu", "dep:skrifa", "dep:ab_glyph_rasterizer", "dep:guillotiere
 gpu-vello = ["dep:vello", "dep:wgpu"]
 cpu-vello = ["dep:vello_cpu", "dep:skrifa", "dep:ab_glyph_rasterizer"]
 cpu-tiny-skia = ["dep:tiny-skia", "dep:skrifa", "dep:ab_glyph_rasterizer"]
+image-formats = ["dep:image"]
+gpu-path-tess = ["dep:lyon_tessellation"]
 
 [lints]
 workspace = true
@@ -30,8 +32,12 @@ kurbo.workspace = true
 parley.workspace = true
 peniko.workspace = true
 png.workspace = true
+roxmltree.workspace = true
 slotmap.workspace = true
 tracing.workspace = true
+
+image = { workspace = true, optional = true }
+lyon_tessellation = { workspace = true, optional = true }
 
 ab_glyph_rasterizer = { workspace = true, optional = true }
 guillotiere = { workspace = true, optional = true }

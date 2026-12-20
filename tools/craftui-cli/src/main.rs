@@ -196,6 +196,12 @@ enum Commands {
         /// Generate platform packaging templates/bundles without invoking cargo cross-compilation
         #[arg(long)]
         skip_cargo: bool,
+        /// Comma-separated Android ABIs (e.g. `arm64-v8a,armeabi-v7a,x86_64`)
+        #[arg(long, value_delimiter = ',')]
+        abis: Vec<String>,
+        /// Target iOS Simulator (`aarch64-apple-ios-sim`) instead of device
+        #[arg(long)]
+        simulator: bool,
     },
     /// Add a crates.io dependency to Cargo.toml and record it in craftui.toml
     Add {
@@ -212,6 +218,19 @@ enum Commands {
     Mcp {
         #[arg(long, default_value_t = true)]
         stdio: bool,
+    },
+    /// Format `.cui` files deterministically while preserving comments
+    Fmt {
+        #[arg(default_value = ".")]
+        path: PathBuf,
+        /// Exit with non-zero status if any file is unformatted
+        #[arg(long)]
+        check: bool,
+    },
+    /// Connect to a running CraftUI app's DevTools telemetry port and stream live metrics
+    Devtools {
+        #[arg(long, default_value_t = craftui_core::DEFAULT_REMOTE_PREVIEW_PORT)]
+        port: u16,
     },
 }
 
@@ -392,12 +411,16 @@ fn run() -> Result<()> {
             package,
             out,
             skip_cargo,
+            abis,
+            simulator,
         } => run_build(
             platform,
             release,
             package.as_deref(),
             out.as_deref(),
             skip_cargo,
+            &abis,
+            simulator,
         ),
         Commands::Add {
             crate_spec,
@@ -406,5 +429,81 @@ fn run() -> Result<()> {
             skip_cargo,
         } => run_add_crate(&crate_spec, &features, &path, skip_cargo),
         Commands::Mcp { stdio } => mcp::run_mcp_server(stdio),
+        Commands::Fmt { path, check } => {
+            let mut files = Vec::new();
+            if path.is_file() {
+                files.push(path);
+            } else if path.is_dir() {
+                fn collect(dir: &Path, out: &mut Vec<PathBuf>) {
+                    if let Ok(entries) = std::fs::read_dir(dir) {
+                        for e in entries.flatten() {
+                            let p = e.path();
+                            let name = e.file_name();
+                            if p.is_dir() {
+                                if !matches!(
+                                    name.to_str(),
+                                    Some("target" | "node_modules" | ".git" | "dist")
+                                ) {
+                                    collect(&p, out);
+                                }
+                            } else if p.extension().is_some_and(|x| x == "cui") {
+                                out.push(p);
+                            }
+                        }
+                    }
+                }
+                collect(&path, &mut files);
+            }
+            files.sort();
+            let cfg = craftui_dsl::FormatConfig::default();
+            let mut dirty = 0usize;
+            for f in &files {
+                let src = std::fs::read_to_string(f).map_err(|e| {
+                    CraftError::Platform(format!("failed reading {}: {e}", f.display()))
+                })?;
+                let formatted = craftui_dsl::format_cui_source(&src, &cfg);
+                if formatted != src {
+                    dirty += 1;
+                    if check {
+                        println!("would reformat {}", f.display());
+                    } else {
+                        std::fs::write(f, formatted).map_err(|e| {
+                            CraftError::Platform(format!("failed writing {}: {e}", f.display()))
+                        })?;
+                        println!("formatted {}", f.display());
+                    }
+                }
+            }
+            if check && dirty > 0 {
+                return Err(CraftError::Dsl(format!(
+                    "{dirty} .cui file(s) need formatting"
+                )));
+            }
+            println!(
+                "Checked {} .cui file(s) ({dirty} {}).",
+                files.len(),
+                if check { "unformatted" } else { "reformatted" }
+            );
+            Ok(())
+        }
+        Commands::Devtools { port } => {
+            use std::io::{BufRead, BufReader, Write};
+            let addr = format!("127.0.0.1:{port}");
+            let mut stream = std::net::TcpStream::connect(&addr).map_err(|e| {
+                CraftError::Platform(format!("failed connecting to DevTools at {addr}: {e}"))
+            })?;
+            let req = craftui_core::RemotePreviewMessage::GetTreeSnapshot
+                .to_line()
+                .map_err(|e| CraftError::Platform(e.to_string()))?;
+            let _ = stream.write_all(req.as_bytes());
+            let reader = BufReader::new(stream);
+            for line in reader.lines().map_while(|l| l.ok()) {
+                match craftui_core::RemotePreviewMessage::from_line(&line) {
+                    Ok(msg) => println!("{msg:?}"),
+                    Err(_) => println!("{line}"),
+                }
+            }
+            Ok(())
+        }
     }
 }

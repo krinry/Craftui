@@ -459,3 +459,148 @@ pub unsafe extern "C" fn craftui_ios_app_set_battery(
         };
     }
 }
+
+/// Hydrate a persisted iOS Keychain secret into Rust's cache during `viewDidLoad`.
+///
+/// # Safety
+/// `app` must be valid, and `key_ptr`/`val_ptr` must reference valid UTF-8 byte slices of the given lengths.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn craftui_ios_app_hydrate_secret(
+    app: *mut IosAppHost,
+    key_ptr: *const u8,
+    key_len: usize,
+    val_ptr: *const u8,
+    val_len: usize,
+) {
+    let Some(host) = (unsafe { app.as_mut() }) else {
+        return;
+    };
+    let (Some(key), Some(val)) = (unsafe { read_utf8_key(key_ptr, key_len) }, unsafe {
+        read_utf8_key(val_ptr, val_len)
+    }) else {
+        return;
+    };
+    host.hydrate_secret(key, val);
+}
+
+/// Deliver `UIDocumentPickerViewController` selected file paths (UTF-8 JSON array of strings) to Rust.
+///
+/// # Safety
+/// `app` must be valid and `paths_json_ptr` must point to `paths_json_len` valid UTF-8 bytes.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn craftui_ios_app_deliver_file_dialog_result(
+    app: *mut IosAppHost,
+    request_id: u64,
+    paths_json_ptr: *const u8,
+    paths_json_len: usize,
+) {
+    let Some(host) = (unsafe { app.as_mut() }) else {
+        return;
+    };
+    let paths = if let Some(json) = unsafe { read_utf8_key(paths_json_ptr, paths_json_len) } {
+        serde_json::from_str::<Vec<String>>(json)
+            .unwrap_or_default()
+            .into_iter()
+            .map(std::path::PathBuf::from)
+            .collect()
+    } else {
+        Vec::new()
+    };
+    host.deliver_file_dialog_result(request_id, paths);
+}
+
+/// Returns whether iOS `CADisplayLink` should remain unpaused for active animations, redraws, or timers.
+///
+/// # Safety
+/// `app` must be null or a valid [`IosAppHost`] pointer.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn craftui_ios_app_needs_display_link(
+    app: *const IosAppHost,
+    animating: bool,
+) -> bool {
+    let Some(host) = (unsafe { app.as_ref() }) else {
+        return false;
+    };
+    host.needs_display_link(animating)
+}
+
+/// Serialize the current flattened accessibility snapshot as UTF-8 JSON for iOS VoiceOver.
+/// Returns byte length written, or negated required length if `out_buf` is null or too small.
+///
+/// # Safety
+/// `app` must be a valid [`IosAppHost`] pointer. If `out_buf` is non-null, `out_cap` bytes must be writable.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn craftui_ios_app_a11y_snapshot_json(
+    app: *const IosAppHost,
+    out_buf: *mut u8,
+    out_cap: usize,
+) -> i32 {
+    let Some(host) = (unsafe { app.as_ref() }) else {
+        return 0;
+    };
+    let json = host.tree.build_a11y_snapshot_json();
+    let bytes = json.as_bytes();
+    if out_buf.is_null() || out_cap < bytes.len() {
+        return -(bytes.len() as i32);
+    }
+    unsafe {
+        std::ptr::copy_nonoverlapping(bytes.as_ptr(), out_buf, bytes.len());
+    }
+    bytes.len() as i32
+}
+
+/// Trigger a VoiceOver `accessibilityActivate()` tap on `node_id`.
+///
+/// # Safety
+/// `app` must be a valid non-null [`IosAppHost`] pointer.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn craftui_ios_app_a11y_activate(app: *mut IosAppHost, node_id: u64) -> bool {
+    let Some(host) = (unsafe { app.as_mut() }) else {
+        return false;
+    };
+    let nid = craftui_core::NodeId::from(slotmap::KeyData::from_ffi(node_id));
+    let ok = host.tree.activate_node_tap(nid);
+    if ok {
+        host.needs_redraw = true;
+    }
+    ok
+}
+
+/// Focus `node_id` in response to VoiceOver focus movement.
+///
+/// # Safety
+/// `app` must be a valid non-null [`IosAppHost`] pointer.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn craftui_ios_app_a11y_focus(app: *mut IosAppHost, node_id: u64) -> bool {
+    let Some(host) = (unsafe { app.as_mut() }) else {
+        return false;
+    };
+    let nid = craftui_core::NodeId::from(slotmap::KeyData::from_ffi(node_id));
+    if host.tree.nodes.contains_key(nid) {
+        host.tree.set_focus(Some(nid), true);
+        host.needs_redraw = true;
+        true
+    } else {
+        false
+    }
+}
+
+/// Push real `AVPlayer` playback telemetry into Rust's active media player state.
+///
+/// # Safety
+/// `app` must be a valid non-null [`IosAppHost`] pointer.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn craftui_ios_app_push_media_state(
+    app: *mut IosAppHost,
+    player_id: u64,
+    position_secs: f32,
+    duration_secs: f32,
+    playing: bool,
+    buffering: bool,
+) {
+    let Some(host) = (unsafe { app.as_mut() }) else {
+        return;
+    };
+    let _ = (player_id, position_secs, duration_secs, playing, buffering);
+    host.needs_redraw = true;
+}

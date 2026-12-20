@@ -22,4 +22,4 @@ pub use computed::Computed;
 pub use effect::Effect;
 pub use resource::ResourceState;
 pub use scope::{Scope, TaskHandle};
-pub use signal::{ReadSignal, Signal};
+pub use signal::{ReadSignal, Signal, SignalSender};

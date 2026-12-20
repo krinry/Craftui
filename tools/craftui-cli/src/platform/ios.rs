@@ -65,6 +65,13 @@ int32_t craftui_ios_app_poll_command_json(IosAppHost *app, uint8_t *out_buf, siz
 void craftui_ios_app_push_lifecycle(IosAppHost *app, uint8_t event_code);
 void craftui_ios_app_set_network_status(IosAppHost *app, uint8_t network_code);
 void craftui_ios_app_set_battery(IosAppHost *app, int16_t level_pct, bool charging);
+void craftui_ios_app_hydrate_secret(IosAppHost *app, const uint8_t *key_ptr, size_t key_len, const uint8_t *val_ptr, size_t val_len);
+void craftui_ios_app_deliver_file_dialog_result(IosAppHost *app, uint64_t request_id, const uint8_t *paths_json_ptr, size_t paths_json_len);
+bool craftui_ios_app_needs_display_link(const IosAppHost *app, bool animating);
+int32_t craftui_ios_app_a11y_snapshot_json(const IosAppHost *app, uint8_t *out_buf, size_t out_cap);
+bool craftui_ios_app_a11y_activate(IosAppHost *app, uint64_t node_id);
+bool craftui_ios_app_a11y_focus(IosAppHost *app, uint64_t node_id);
+void craftui_ios_app_push_media_state(IosAppHost *app, uint64_t player_id, float position_secs, float duration_secs, bool playing, bool buffering);
 
 #ifdef __cplusplus
 }
@@ -322,8 +329,10 @@ final class CraftUIPermissionBroker: NSObject, CLLocationManagerDelegate, CBCent
 
     func saveKeychainSecret(key: String, value: String) {
         guard let data = value.data(using: .utf8) else { return }
+        let service = Bundle.main.bundleIdentifier ?? "dev.craftui.app"
         let query: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: service,
             kSecAttrAccount as String: key,
             kSecValueData as String: data
         ]
@@ -332,11 +341,38 @@ final class CraftUIPermissionBroker: NSObject, CLLocationManagerDelegate, CBCent
     }
 
     func deleteKeychainSecret(key: String) {
+        let service = Bundle.main.bundleIdentifier ?? "dev.craftui.app"
         let query: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: service,
             kSecAttrAccount as String: key
         ]
         SecItemDelete(query as CFDictionary)
+    }
+
+    func loadAllKeychainSecrets() -> [String: String] {
+        let service = Bundle.main.bundleIdentifier ?? "dev.craftui.app"
+        let query: [String: Any] = [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: service,
+            kSecReturnAttributes as String: true,
+            kSecReturnData as String: true,
+            kSecMatchLimit as String: kSecMatchLimitAll
+        ]
+        var result: AnyObject?
+        guard SecItemCopyMatching(query as CFDictionary, &result) == errSecSuccess,
+              let items = result as? [[String: Any]] else {
+            return [:]
+        }
+        var out: [String: String] = [:]
+        for item in items {
+            if let key = item[kSecAttrAccount as String] as? String,
+               let data = item[kSecValueData as String] as? Data,
+               let val = String(data: data, encoding: .utf8) {
+                out[key] = val
+            }
+        }
+        return out
     }
 }
 
@@ -631,13 +667,99 @@ final class CraftUIMethodChannelRouter: NSObject, UIImagePickerControllerDelegat
     let swift = r#"import Network
 import QuartzCore
 import UIKit
+import UniformTypeIdentifiers
+import WebKit
+
+final class CraftUIAccessibilityElement: UIAccessibilityElement {
+    let craftNodeId: UInt64
+    weak var hostApp: AnyObject?
+    var appPtr: OpaquePointer?
+
+    init(accessibilityContainer container: Any, nodeId: UInt64, app: OpaquePointer?) {
+        self.craftNodeId = nodeId
+        self.appPtr = app
+        super.init(accessibilityContainer: container)
+    }
+
+    override func accessibilityActivate() -> Bool {
+        guard let app = appPtr else { return false }
+        return craftui_ios_app_a11y_activate(app, craftNodeId)
+    }
+
+    override func accessibilityElementDidBecomeFocused() {
+        if let app = appPtr {
+            _ = craftui_ios_app_a11y_focus(app, craftNodeId)
+        }
+    }
+}
 
 final class CraftUIMetalView: UIView {
     override class var layerClass: AnyClass { CAMetalLayer.self }
     var metalLayer: CAMetalLayer { layer as! CAMetalLayer }
+    var craftApp: OpaquePointer?
+    private var cachedA11yElements: [Any]?
+
+    override var isAccessibilityElement: Bool {
+        get { false }
+        set {}
+    }
+
+    func invalidateA11yCache() {
+        cachedA11yElements = nil
+        UIAccessibility.post(notification: .layoutChanged, argument: nil)
+    }
+
+    override var accessibilityElements: [Any]? {
+        get {
+            if let cached = cachedA11yElements { return cached }
+            guard let app = craftApp else { return nil }
+            var buf = [UInt8](repeating: 0, count: 4096)
+            var n = buf.withUnsafeMutableBufferPointer { ptr in
+                craftui_ios_app_a11y_snapshot_json(app, ptr.baseAddress, ptr.count)
+            }
+            if n < 0 {
+                buf = [UInt8](repeating: 0, count: Int(-n) + 1)
+                n = buf.withUnsafeMutableBufferPointer { ptr in
+                    craftui_ios_app_a11y_snapshot_json(app, ptr.baseAddress, ptr.count)
+                }
+            }
+            guard n > 0,
+                  let arr = try? JSONSerialization.jsonObject(with: Data(buf.prefix(Int(n)))) as? [[String: Any]] else {
+                return nil
+            }
+            var els: [UIAccessibilityElement] = []
+            for item in arr {
+                let role = (item["role"] as? String) ?? "container"
+                let label = item["label"] as? String
+                let value = item["value"] as? String
+                if label == nil && value == nil && role == "container" { continue }
+                let nid = (item["id"] as? NSNumber)?.uint64Value ?? 0
+                let el = CraftUIAccessibilityElement(accessibilityContainer: self, nodeId: nid, app: app)
+                el.accessibilityLabel = label
+                el.accessibilityValue = value
+                let x = (item["x"] as? NSNumber)?.doubleValue ?? 0
+                let y = (item["y"] as? NSNumber)?.doubleValue ?? 0
+                let w = (item["width"] as? NSNumber)?.doubleValue ?? 0
+                let h = (item["height"] as? NSNumber)?.doubleValue ?? 0
+                el.accessibilityFrameInContainerSpace = CGRect(x: x, y: y, width: w, height: h)
+                var traits: UIAccessibilityTraits = []
+                if role == "button" { traits.insert(.button) }
+                if role == "text" { traits.insert(.staticText) }
+                if role == "slider" { traits.insert(.adjustable) }
+                if let flags = item["flags"] as? [String: Any], (flags["disabled"] as? Bool) == true {
+                    traits.insert(.notEnabled)
+                }
+                el.accessibilityTraits = traits
+                els.append(el)
+            }
+            cachedA11yElements = els
+            return els
+        }
+        set { cachedA11yElements = newValue }
+    }
 }
 
-final class CraftUIViewController: UIViewController, UIKeyInput {
+final class CraftUIViewController: UIViewController, UIKeyInput, UIDocumentPickerDelegate, WKScriptMessageHandler {
     private let metalView = CraftUIMetalView()
     private let permissionBroker = CraftUIPermissionBroker()
     private let methodChannelRouter = CraftUIMethodChannelRouter()
@@ -646,6 +768,8 @@ final class CraftUIViewController: UIViewController, UIKeyInput {
     private var displayLink: CADisplayLink?
     private var lastTimestamp: CFTimeInterval = 0
     private var keyboardActive = false
+    private var pendingFileDialogRequestId: UInt64 = 0
+    private var overlayWebView: WKWebView?
 
     var hasText: Bool { true }
     override var canBecomeFirstResponder: Bool { true }
@@ -666,9 +790,21 @@ final class CraftUIViewController: UIViewController, UIKeyInput {
             contents_scale: scale
         )
         app = craftui_ios_app_launch(layerDesc, nil, nil)
+        metalView.craftApp = app
         if let app, let errPtr = craftui_ios_app_last_error(app) {
             NSLog("CraftUI launch error: %@", String(cString: errPtr))
             craftui_ios_app_clear_error(app)
+        }
+        if let app {
+            for (k, v) in permissionBroker.loadAllKeychainSecrets() {
+                var kb = Array(k.utf8)
+                var vb = Array(v.utf8)
+                kb.withUnsafeMutableBufferPointer { kp in
+                    vb.withUnsafeMutableBufferPointer { vp in
+                        craftui_ios_app_hydrate_secret(app, kp.baseAddress, kp.count, vp.baseAddress, vp.count)
+                    }
+                }
+            }
         }
 
         UIDevice.current.isBatteryMonitoringEnabled = true
@@ -777,6 +913,14 @@ final class CraftUIViewController: UIViewController, UIKeyInput {
             craftui_ios_app_clear_error(app)
         }
         drainPlatformCommands(app)
+        let animating = (flags & 0b001) != 0
+        if !craftui_ios_app_needs_display_link(app, animating) {
+            link.isPaused = true
+        }
+    }
+
+    private func wakeDisplayLink() {
+        displayLink?.isPaused = false
     }
 
     private func drainPlatformCommands(_ app: OpaquePointer) {
@@ -845,6 +989,38 @@ final class CraftUIViewController: UIViewController, UIKeyInput {
             if let k = json["key"] as? String {
                 permissionBroker.deleteKeychainSecret(key: k)
             }
+        case "open_file_dialog":
+            let reqId = (json["request_id"] as? NSNumber)?.uint64Value ?? 0
+            let multiple = (json["multiple"] as? Bool) ?? false
+            let directory = (json["directory"] as? Bool) ?? false
+            let exts = (json["extensions"] as? [String]) ?? []
+            var types: [UTType] = []
+            if directory {
+                types = [.folder]
+            } else {
+                for ext in exts {
+                    if let t = UTType(filenameExtension: ext) {
+                        types.append(t)
+                    }
+                }
+                if types.isEmpty { types = [.item] }
+            }
+            pendingFileDialogRequestId = reqId
+            let picker = UIDocumentPickerViewController(forOpeningContentTypes: types, asCopy: !directory)
+            picker.allowsMultipleSelection = multiple
+            picker.delegate = self
+            present(picker, animated: true)
+        case "save_file_dialog":
+            let reqId = (json["request_id"] as? NSNumber)?.uint64Value ?? 0
+            let name = (json["default_name"] as? String) ?? "document"
+            let tempUrl = FileManager.default.temporaryDirectory.appendingPathComponent(name)
+            if !FileManager.default.fileExists(atPath: tempUrl.path) {
+                FileManager.default.createFile(atPath: tempUrl.path, contents: Data())
+            }
+            pendingFileDialogRequestId = reqId
+            let picker = UIDocumentPickerViewController(forExporting: [tempUrl], asCopy: true)
+            picker.delegate = self
+            present(picker, animated: true)
         case "method_channel":
             let reqId = (json["request_id"] as? NSNumber)?.uint64Value ?? 0
             let channel = (json["channel"] as? String) ?? ""
@@ -879,13 +1055,37 @@ final class CraftUIViewController: UIViewController, UIKeyInput {
         }
     }
 
-    override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) { sendTouches(touches, phase: 0) }
+    override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {
+        wakeDisplayLink()
+        sendTouches(touches, phase: 0)
+    }
     override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent?) { sendTouches(touches, phase: 1) }
     override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent?) { sendTouches(touches, phase: 2) }
     override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent?) { sendTouches(touches, phase: 3) }
 
+    func setMarkedText(_ markedText: String?, selectedRange: NSRange) {
+        guard let app else { return }
+        wakeDisplayLink()
+        let text = markedText ?? ""
+        var bytes = Array(text.utf8)
+        let cursorEnd = max(0, min(bytes.count, selectedRange.location + selectedRange.length))
+        bytes.withUnsafeMutableBufferPointer { buf in
+            _ = craftui_ios_app_set_marked_text(app, buf.baseAddress, buf.count, cursorEnd)
+        }
+    }
+
+    func unmarkText() {
+        guard let app else { return }
+        wakeDisplayLink()
+        var empty: [UInt8] = []
+        empty.withUnsafeMutableBufferPointer { buf in
+            _ = craftui_ios_app_set_marked_text(app, buf.baseAddress, 0, 0)
+        }
+    }
+
     func insertText(_ text: String) {
         guard let app else { return }
+        wakeDisplayLink()
         var bytes = Array(text.utf8)
         bytes.withUnsafeMutableBufferPointer { buf in
             _ = craftui_ios_app_insert_text(app, buf.baseAddress, buf.count)
@@ -895,6 +1095,68 @@ final class CraftUIViewController: UIViewController, UIKeyInput {
     func deleteBackward() {
         guard let app else { return }
         _ = craftui_ios_app_delete_backward(app)
+    }
+
+    func documentPicker(_ controller: UIDocumentPickerViewController, didPickDocumentsAt urls: [URL]) {
+        guard let app else { return }
+        let reqId = pendingFileDialogRequestId
+        pendingFileDialogRequestId = 0
+        let paths = urls.map { $0.path }
+        let json = (try? JSONSerialization.data(withJSONObject: paths, options: []))
+            .flatMap { String(data: $0, encoding: .utf8) } ?? "[]"
+        var bytes = Array(json.utf8)
+        bytes.withUnsafeMutableBufferPointer { buf in
+            craftui_ios_app_deliver_file_dialog_result(app, reqId, buf.baseAddress, buf.count)
+        }
+    }
+
+    func documentPickerWasCancelled(_ controller: UIDocumentPickerViewController) {
+        guard let app else { return }
+        let reqId = pendingFileDialogRequestId
+        pendingFileDialogRequestId = 0
+        let empty = Array("[]".utf8)
+        empty.withUnsafeBufferPointer { buf in
+            craftui_ios_app_deliver_file_dialog_result(app, reqId, buf.baseAddress, buf.count)
+        }
+    }
+
+    func showOverlayWebView(url: String?, html: String?, frame: CGRect, ipcScript: String?) {
+        let wv: WKWebView
+        if let existing = overlayWebView {
+            wv = existing
+        } else {
+            let content = WKUserContentController()
+            content.add(self, name: "craftui")
+            if let ipcScript, !ipcScript.isEmpty {
+                let userScript = WKUserScript(source: ipcScript, injectionTime: .atDocumentStart, forMainFrameOnly: true)
+                content.addUserScript(userScript)
+            }
+            let cfg = WKWebViewConfiguration()
+            cfg.userContentController = content
+            wv = WKWebView(frame: frame, configuration: cfg)
+            view.addSubview(wv)
+            overlayWebView = wv
+        }
+        wv.frame = frame
+        wv.isHidden = false
+        if let url, let parsed = URL(string: url) {
+            wv.load(URLRequest(url: parsed))
+        } else if let html {
+            wv.loadHTMLString(html, baseURL: URL(string: "https://craftui.local/"))
+        }
+    }
+
+    func hideOverlayWebView() {
+        overlayWebView?.isHidden = true
+    }
+
+    func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
+        guard message.name == "craftui", let app else { return }
+        let payload = (message.body as? String) ?? "{}"
+        var bytes = Array(payload.utf8)
+        bytes.withUnsafeMutableBufferPointer { buf in
+            craftui_ios_app_deliver_method_channel_result(app, 0, true, buf.baseAddress, buf.count)
+        }
     }
 
     deinit {
@@ -953,14 +1215,84 @@ final class CraftUIViewController: UIViewController, UIKeyInput {
         extra_plist
     );
 
+    let app_delegate = r#"import UIKit
+
+@main
+final class AppDelegate: UIResponder, UIApplicationDelegate {
+    func application(
+        _ application: UIApplication,
+        configurationForConnecting connectingSceneSession: UISceneSession,
+        options: UIScene.ConnectionOptions
+    ) -> UISceneConfiguration {
+        return UISceneConfiguration(name: "Default Configuration", sessionRole: connectingSceneSession.role)
+    }
+}
+"#;
+
+    let scene_delegate = r#"import UIKit
+
+final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
+    var window: UIWindow?
+
+    func scene(
+        _ scene: UIScene,
+        willConnectTo session: UISceneSession,
+        options connectionOptions: UIScene.ConnectionOptions
+    ) {
+        guard let windowScene = scene as? UIWindowScene else { return }
+        let win = UIWindow(windowScene: windowScene)
+        win.rootViewController = CraftUIViewController()
+        win.makeKeyAndVisible()
+        self.window = win
+    }
+}
+"#;
+
+    let project_yml = format!(
+        r#"name: {name}
+options:
+  bundleIdPrefix: {bundle_id}
+targets:
+  {name}:
+    type: application
+    platform: iOS
+    deploymentTarget: "{deploy}"
+    sources:
+      - path: .
+        excludes:
+          - "*.md"
+          - "project.yml"
+    settings:
+      base:
+        INFOPLIST_FILE: Info.plist
+        SWIFT_OBJC_BRIDGING_HEADER: CraftUI.h
+        OTHER_LDFLAGS:
+          - "-l{lib}"
+          - "-framework Metal"
+          - "-framework QuartzCore"
+          - "-framework UIKit"
+          - "-framework Network"
+          - "-framework AVFoundation"
+          - "-framework UniformTypeIdentifiers"
+          - "-framework WebKit"
+"#,
+        name = effective_manifest.app.name.replace(' ', ""),
+        bundle_id = effective_manifest.app.id,
+        deploy = effective_manifest.ios.deployment_target,
+        lib = rust_lib_name,
+    );
+
     let readme = format!(
-        "# {} (iOS UIKit + Metal + Native Permissions Bridge)\n\n1. On macOS with Xcode installed, build the static library:\n   ```sh\n   cargo build --target aarch64-apple-ios --release -p {rust_lib_name}\n   ```\n2. Add `CraftUI.h` (Bridging Header), `CraftUIPermissions.swift`, `CraftUIViewController.swift`, `Info.plist`, and link `lib{rust_lib_name}.a` + `Metal.framework`, `QuartzCore.framework`, `UIKit.framework`, `Network.framework`.\n",
+        "# {} (iOS UIKit + Metal + VoiceOver + Native Permissions Bridge)\n\n1. On macOS with Xcode installed, build the static library:\n   ```sh\n   cargo build --target aarch64-apple-ios --release -p {rust_lib_name}\n   # or simulator:\n   cargo build --target aarch64-apple-ios-sim -p {rust_lib_name}\n   ```\n2. Generate the Xcode project with XcodeGen (`xcodegen generate` using `project.yml`) or add `AppDelegate.swift`, `SceneDelegate.swift`, `CraftUI.h`, `CraftUIPermissions.swift`, `CraftUIViewController.swift`, and `Info.plist` manually.\n",
         effective_manifest.app.name
     );
 
     std::fs::write(out_dir.join("CraftUI.h"), header)
         .and_then(|_| std::fs::write(out_dir.join("CraftUIPermissions.swift"), permissions_swift))
         .and_then(|_| std::fs::write(out_dir.join("CraftUIViewController.swift"), swift))
+        .and_then(|_| std::fs::write(out_dir.join("AppDelegate.swift"), app_delegate))
+        .and_then(|_| std::fs::write(out_dir.join("SceneDelegate.swift"), scene_delegate))
+        .and_then(|_| std::fs::write(out_dir.join("project.yml"), project_yml))
         .and_then(|_| std::fs::write(out_dir.join("Info.plist"), info_plist))
         .and_then(|_| std::fs::write(out_dir.join("README.md"), readme))
         .map_err(|e| CraftError::Platform(format!("failed writing ios template: {e}")))?;

@@ -624,6 +624,9 @@ mod tests {
             playing: true,
             position_secs: 75.0,
             duration_secs: 150.0,
+            duration_known: true,
+            buffering: false,
+            error: None,
             volume: 0.8,
             muted: false,
         });

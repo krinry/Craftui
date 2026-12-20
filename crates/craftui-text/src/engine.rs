@@ -243,6 +243,80 @@ impl TextEngine {
         layout
     }
 
+    /// Build a rich-text layout enforcing an optional `max_lines` limit with optional `"…"` ellipsis
+    /// truncation while preserving per-span styling up to the truncation boundary.
+    pub fn build_rich_layout_with_limit(
+        &mut self,
+        rich: &RichText,
+        max_width: Option<f32>,
+        max_lines: Option<usize>,
+        ellipsis: bool,
+    ) -> Layout<Color> {
+        let initial = self.build_rich_layout(rich, max_width);
+        let Some(limit) = max_lines else {
+            return initial;
+        };
+        if limit == 0 || initial.len() <= limit {
+            return initial;
+        }
+        let end_byte = initial
+            .get(limit - 1)
+            .map(|line| line.text_range().end)
+            .unwrap_or(0);
+        let mut remaining = end_byte;
+        let mut truncated = RichText {
+            spans: Vec::new(),
+            align: rich.align,
+            max_lines,
+        };
+        let suffix = if ellipsis { "…" } else { "" };
+        for span in &rich.spans {
+            if remaining == 0 {
+                break;
+            }
+            if span.text.len() <= remaining {
+                remaining -= span.text.len();
+                truncated.spans.push(span.clone());
+            } else {
+                let mut cut = remaining;
+                while cut > 0 && !span.text.is_char_boundary(cut) {
+                    cut -= 1;
+                }
+                let mut text = span.text[..cut].to_string();
+                if ellipsis && !text.is_empty() {
+                    if let Some((idx, _)) = text.char_indices().next_back()
+                        && text.len() > 1
+                    {
+                        text.truncate(idx);
+                    }
+                    text.push_str(suffix);
+                }
+                truncated.spans.push(crate::TextSpan {
+                    text,
+                    style: span.style.clone(),
+                    link: span.link.clone(),
+                });
+                break;
+            }
+        }
+        if ellipsis
+            && !truncated.spans.is_empty()
+            && !truncated
+                .spans
+                .last()
+                .is_some_and(|s| s.text.ends_with('…'))
+            && let Some(last) = truncated.spans.last_mut()
+        {
+            if let Some((idx, _)) = last.text.char_indices().next_back()
+                && !last.text.is_empty()
+            {
+                last.text.truncate(idx);
+            }
+            last.text.push('…');
+        }
+        self.build_rich_layout(&truncated, max_width)
+    }
+
     /// Measure a rich paragraph using its shaped line metrics.
     pub fn measure_rich(&mut self, rich: &RichText, max_width: Option<f32>) -> Size {
         let layout = self.build_rich_layout(rich, max_width);

@@ -585,3 +585,33 @@ fn android_media_backend_dispatches_method_channel_commands_to_bridge() {
     assert_eq!(media_cmds[0].1["uri"], "https://example.com/clip.mp4");
     assert_eq!(media_cmds[0].1["autoplay"], true);
 }
+
+#[test]
+fn android_explicit_insets_secret_hydration_and_mime_filters() {
+    use craftui_core::FileFilter;
+    let mut host = AndroidHost::new(UiDispatcher::new(), 1080, 2400, 3.0);
+    host.bridge.push_window_insets(96, 0, 144, 0, 900);
+    let pending = host
+        .bridge
+        .take_pending_insets()
+        .expect("window insets should be queued");
+    assert_eq!(pending, (96, 0, 144, 0, 900));
+    host.set_explicit_insets(pending.0, pending.1, pending.2, pending.3, pending.4);
+    assert_eq!(host.tree.metrics.safe_area.top, 32.0);
+    assert_eq!(host.tree.metrics.safe_area.bottom, 300.0);
+    assert_eq!(host.tree.metrics.keyboard_inset, 300.0);
+
+    // Startup secret hydration must NOT re-emit SyncSecureKey commands.
+    host.bridge
+        .hydrate_secure_entries(vec![("api_token".into(), "secret-xyz".into())]);
+    assert_eq!(
+        host.tree.services.get_secret("api_token"),
+        Some("secret-xyz".into())
+    );
+    assert!(host.drain_platform_commands().is_empty());
+
+    // Extension -> MIME conversion for SAF OpenMultipleDocuments.
+    let mimes = file_filters_to_mime_types(&[FileFilter::new("Images", ["png", ".JPG", "webp"])]);
+    assert_eq!(mimes, vec!["image/png", "image/jpeg", "image/webp"]);
+    assert_eq!(file_filters_to_mime_types(&[]), vec!["*/*"]);
+}

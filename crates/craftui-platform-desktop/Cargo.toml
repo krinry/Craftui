@@ -19,6 +19,10 @@ gpu-sdf = ["craftui-render/gpu-sdf"]
 gpu-vello = ["craftui-render/gpu-vello"]
 cpu-vello = ["craftui-render/cpu-vello"]
 cpu-tiny-skia = ["craftui-render/cpu-tiny-skia"]
+native-keyring = ["dep:keyring"]
+native-tray = ["dep:tray-icon", "dep:muda"]
+global-hotkeys = ["dep:global-hotkey"]
+webview = ["dep:wry"]
 
 [lints]
 workspace = true
@@ -38,6 +42,11 @@ accesskit.workspace = true
 accesskit_winit.workspace = true
 notify = { workspace = true, optional = true }
 tracing.workspace = true
+keyring = { workspace = true, optional = true }
+tray-icon = { workspace = true, optional = true }
+muda = { workspace = true, optional = true }
+global-hotkey = { workspace = true, optional = true }
+wry = { workspace = true, optional = true }
 
 [target.'cfg(all(unix, not(target_os = "macos")))'.dependencies]
 x11-clipboard.workspace = true

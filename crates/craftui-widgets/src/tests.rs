@@ -3422,3 +3422,102 @@ fn adaptive_widget_chrome_varies_radii_and_styling_across_presets() {
     assert_eq!(cup_rad, craftui_core::CornerRadii::all(8.0));
     assert_eq!(win_rad, craftui_core::CornerRadii::all(4.0));
 }
+
+#[test]
+fn file_drop_platform_view_placements_and_native_menu_bar() {
+    use craftui_core::{FileDropEvent, FileDropPhase, PlatformViewKind, px};
+    let scope = Scope::root();
+    let mut tree = WidgetTree::new(scope);
+    let root = tree.container(
+        scope,
+        LayoutStyle::column().with_size(px(400.0), px(300.0)),
+        BoxStyle::new(),
+    );
+    let html = tree.html_view(scope, "", "<h1>Hi</h1>", None);
+    tree.set_layout(html, LayoutStyle::default().with_size(px(200.0), px(120.0)));
+    let bar = tree.menu_bar(scope, vec!["File:New,Open".to_string()], None::<fn(String)>);
+    tree.set_menu_bar_native(bar, true);
+    let selected = Rc::new(RefCell::new(String::new()));
+    let sel_c = selected.clone();
+    tree.set_on_menu_select(bar, move |s| *sel_c.borrow_mut() = s);
+
+    let dropped = Rc::new(RefCell::new(Vec::<std::path::PathBuf>::new()));
+    let drop_c = dropped.clone();
+    tree.on_file_drop(root, move |ev| {
+        if ev.phase == FileDropPhase::Dropped {
+            drop_c.borrow_mut().extend(ev.paths);
+        }
+    });
+
+    tree.append_child(root, bar);
+    tree.append_child(root, html);
+    tree.set_root(root);
+    tree.layout(WindowMetrics {
+        logical_size: Size::new(400.0, 300.0),
+        scale_factor: 1.0,
+        ..Default::default()
+    });
+
+    let mut scene = PaintScene::new();
+    tree.paint(&mut scene);
+    let placements = tree.take_platform_view_placements();
+    assert_eq!(placements.len(), 1);
+    assert_eq!(placements[0].kind, PlatformViewKind::WebView);
+    assert_eq!(placements[0].html.as_deref(), Some("<h1>Hi</h1>"));
+    assert!(placements[0].visible);
+
+    assert_eq!(tree.native_menu_bars().len(), 1);
+    assert!(tree.trigger_menu_bar_item(bar, "File/Open"));
+    assert_eq!(selected.borrow().as_str(), "File/Open");
+
+    assert!(tree.handle_event(&UiEvent::FileDrop(FileDropEvent {
+        phase: FileDropPhase::Dropped,
+        paths: vec![std::path::PathBuf::from("/tmp/doc.pdf")],
+        position: Point::new(50.0, 50.0),
+    })));
+    assert_eq!(
+        *dropped.borrow(),
+        vec![std::path::PathBuf::from("/tmp/doc.pdf")]
+    );
+}
+
+#[test]
+fn fenwick_variable_heights_scroll_thumb_image_lru_and_text_selection() {
+    // Fenwick tree: 10,000 items with variable heights
+    let mut fh = crate::FenwickHeights::new(10_000, 40.0);
+    assert_eq!(fh.total_extent(), 400_000.0);
+    let delta = fh.set_extent(2, 100.0);
+    assert!((delta - 60.0).abs() < 1e-3);
+    assert!((fh.prefix_sum(3) - 180.0).abs() < 1e-3);
+    assert_eq!(fh.find_index_for_offset(179.0), 2);
+    assert_eq!(fh.find_index_for_offset(181.0), 3);
+    let (start, end) = fh.visible_range(200.0, 200.0, 1);
+    assert!(start <= 3 && end >= 8);
+
+    // 2D scroll clamp & scrollbar thumb drag
+    let vp = craftui_core::Rect::new(0.0, 0.0, 300.0, 200.0);
+    let clamped = crate::clamp_scroll_2d(Point::new(-10.0, 999.0), vp, 500.0, 600.0);
+    assert_eq!(clamped, Point::new(0.0, 400.0));
+    let thumb = crate::vertical_scrollbar_thumb(vp, 600.0, 0.0, 8.0).expect("thumb");
+    let next_off = crate::scroll_offset_from_thumb_drag(40.0, 0.0, 200.0, 600.0, thumb.height);
+    assert!(next_off > 0.0 && next_off <= 400.0);
+
+    // Bounded LRU image cache
+    let mut cache = crate::ImageCache::new(4);
+    for i in 0..6 {
+        cache.insert(
+            format!("https://img/{i}.png"),
+            crate::ImageLoadState::Loading,
+        );
+    }
+    assert_eq!(cache.len(), 4);
+    assert!(cache.get("https://img/0.png").is_none());
+    assert!(cache.get("https://img/5.png").is_some());
+
+    // Text selection UTF-8 safe slice
+    let sel = crate::TextSelectionRange {
+        anchor: 10,
+        focus: 4,
+    };
+    assert_eq!(sel.slice("hello craftui!"), "o craf");
+}

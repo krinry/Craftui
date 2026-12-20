@@ -276,12 +276,36 @@ impl Parser {
         };
         self.expect(TokenKind::LBrace, "expected '{' after enum name");
         let mut variants = Vec::new();
+        let mut tagged_variants = Vec::new();
         while let Some(pk) = self.peek() {
             if pk == TokenKind::RBrace {
                 break;
             }
             if pk == TokenKind::Ident {
-                variants.push(self.bump().unwrap().text);
+                let vtok = self.bump().unwrap();
+                let vstart = vtok.start;
+                let vname = vtok.text;
+                let mut fields = Vec::new();
+                if self.eat_if(TokenKind::LParen) {
+                    while let Some(tk) = self.peek() {
+                        if tk == TokenKind::RParen {
+                            break;
+                        }
+                        fields.push(self.parse_type_expr());
+                        let _ = self.eat_if(TokenKind::Comma);
+                    }
+                    self.expect(
+                        TokenKind::RParen,
+                        "expected ')' closing enum variant payload",
+                    );
+                }
+                let vend = self.current_offset();
+                variants.push(vname.clone());
+                tagged_variants.push(crate::ast::EnumVariant {
+                    name: vname,
+                    fields,
+                    span: Span::new(vstart, vend),
+                });
                 let _ = self.eat_if(TokenKind::Comma) || self.eat_if(TokenKind::Semi);
             } else if pk == TokenKind::Comma || pk == TokenKind::Semi {
                 self.bump();
@@ -301,6 +325,7 @@ impl Parser {
             exported,
             name,
             variants,
+            tagged_variants,
             span: Span::new(start, end),
         }
     }

@@ -490,6 +490,7 @@ pub enum WidgetKind {
     MenuBar {
         menus: ReactiveValue<Vec<String>>,
         open_menu: Option<usize>,
+        native: bool,
         on_select: Option<TextCallback>,
     },
     /// Drag source container carrying a string payload for cross-widget [`DropTarget`](WidgetKind::DropTarget).
